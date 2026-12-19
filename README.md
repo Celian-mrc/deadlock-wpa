@@ -1,5 +1,7 @@
 # Deadlock WPA
 
+[![Tests](https://github.com/Celian-mrc/deadlock-wpa/actions/workflows/tests.yml/badge.svg)](https://github.com/Celian-mrc/deadlock-wpa/actions/workflows/tests.yml)
+
 Probabilité de victoire en cours de partie et *Win Probability Added* (WPA) par événement et par joueur pour Deadlock, à partir du data lake public de [deadlock-api.com](https://deadlock-api.com).
 
 > Projet personnel, non commercial, **non affilié à Valve ni à deadlock-api**. Les données extraites restent en local (`data/` est exclu du dépôt) et les identifiants de joueurs doivent être pseudonymisés avant toute publication.
@@ -27,6 +29,21 @@ python scripts/plot_wpa_example.py                                # graphique do
 ```
 
 L'extraction ne lit que les colonnes retenues dans [config/column_selection.csv](config/column_selection.csv), soit environ 16 % du volume. Elle ne garde que les parties Ranked en mode Normal. Il faut environ 3 minutes pour 24 fichiers source. Un fichier déjà extrait n'est pas relu, sauf s'il lui manque une colonne ajoutée depuis à la sélection.
+
+## Tests
+
+```bash
+pip install -r requirements-dev.txt
+python -m pytest
+```
+
+Les tests tournent sur un match fictif construit à la main (`tests/conftest.py`), sans le data lake ni les données locales. GitHub Actions les exécute à chaque pull request. Ils vérifient :
+
+- les règles de la table d'états : morts et temps de mort restant, Last Stand, fenêtre du Rejuvenator, valeur des objets possédés, événements depuis le dernier instantané ;
+- l'absence de fuite, en recalculant les états sur des données tronquées ;
+- l'attribution du WPA : conservation à ±0,5, partage entre événements simultanés, partage selon les dégâts, Rejuvenator volé, fin de partie.
+
+`check_tables.py` complète ces tests sur les vraies données.
 
 ## Tables (`data/wpa.duckdb`)
 
