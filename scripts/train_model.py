@@ -59,6 +59,14 @@ ITEM_DIFFS = {"item_value": 1, "items_t4": 0, "item_value_since_snap": 0}
 # Rang individuel avant le match, agrégé par équipe.
 RANK_DIFFS = {"rank_avg": 0, "rank_max": 0, "rank_min": 0}
 SYMMETRIC = ["t_min", "info_age_s", "average_badge"]
+# Le jeu change chaque semaine : le poids d'un état d'entraînement est divisé par deux tous les
+# HALF_LIFE_DAYS jours d'ancienneté. LightGBM s'arrête sur une part des matchs d'entraînement.
+HALF_LIFE_DAYS = 7
+EARLY_STOP_SHARE = 0.10
+# Bornes de la probabilité calibrée. La calibration isotonique donne 0 % ou 100 % aux états les plus
+# tranchés de la période de calibration, mais des remontées existent (0,065 % de ces états en test) :
+# le modèle n'annonce donc jamais moins de 0,1 % ni plus de 99,9 %.
+PROB_FLOOR = 0.001
 BANDS = [0, 5, 10, 15, 20, 25, 30, 40, np.inf]
 PHASES = [(0, 10, "0–10 min"), (10, 20, "10–20 min"), (20, np.inf, "20 min et +")]
 LGB_PARAMS = dict(n_estimators=3000, learning_rate=0.05, num_leaves=31, min_child_samples=500,
@@ -144,14 +152,18 @@ def metrics(y, p) -> dict:
 
 
 def split_days(df: pd.DataFrame) -> dict[str, list]:
+    """Entraînement, calibration et test, dans l'ordre du temps.
+
+    Le test couvre le dernier quart des journées, la calibration le dixième qui le précède juste, et
+    l'entraînement tout le reste : le modèle voit ainsi les patchs les plus récents avant le test.
+    """
     days = sorted(df["day"].unique())
     n = len(days)
-    n_test, n_cal, n_val = max(1, round(0.25 * n)), max(1, round(0.125 * n)), max(1, round(0.125 * n))
-    n_train = n - n_test - n_cal - n_val
-    if n_train < 1:
+    n_test, n_cal = max(1, round(0.25 * n)), max(1, round(0.10 * n))
+    n_train = n - n_test - n_cal
+    if n_train < 2:
         raise SystemExit(f"Seulement {n} journées dans l'échantillon : il en faut au moins 4.")
-    return {"train": days[:n_train], "valid": days[n_train:n_train + n_val],
-            "calib": days[n_train + n_val:n_train + n_val + n_cal], "test": days[n - n_test:]}
+    return {"train": days[:n_train], "calib": days[n_train:n_train + n_cal], "test": days[n - n_test:]}
 
 
 def day_str(d) -> str:
@@ -191,12 +203,21 @@ def main() -> None:
         y[name] = parts[name]["team0_won"].astype(int).to_numpy()
         print(f"{name:6s} {len(days)} journées ({day_str(days[0])} → {day_str(days[-1])}) : "
               f"{parts[name]['match_id'].nunique():,} matchs, {len(parts[name]):,} états")
-    Xtr, ytr = augmented(X["train"], y["train"])
-    Xva, yva = augmented(X["valid"], y["valid"])
+    # Poids selon l'ancienneté, par rapport à la dernière journée d'entraînement.
+    age = (pd.Timestamp(splits["train"][-1]) - pd.to_datetime(parts["train"]["day"])).dt.days.to_numpy()
+    w_train = 0.5 ** (age / HALF_LIFE_DAYS)
+    # Arrêt anticipé de LightGBM : des matchs d'entraînement tirés au hasard (graine fixe), jamais coupés.
+    match_ids = parts["train"]["match_id"].unique()
+    es_matches = np.random.default_rng(0).choice(match_ids, size=int(len(match_ids) * EARLY_STOP_SHARE), replace=False)
+    es = parts["train"]["match_id"].isin(es_matches).to_numpy()
+    Xtr, ytr = augmented(X["train"][~es].reset_index(drop=True), y["train"][~es])
+    Xva, yva = augmented(X["train"][es].reset_index(drop=True), y["train"][es])
+    wtr, wva = np.tile(w_train[~es], 2), np.tile(w_train[es], 2)
 
     def fit_gbm(columns: list[str]) -> lgb.LGBMClassifier:
         model = lgb.LGBMClassifier(monotone_constraints=[monotone_of.get(c, 0) for c in columns], **LGB_PARAMS)
-        model.fit(Xtr[columns], ytr, eval_set=[(Xva[columns], yva)], callbacks=[lgb.early_stopping(100, verbose=False)])
+        model.fit(Xtr[columns], ytr, sample_weight=wtr, eval_set=[(Xva[columns], yva)], eval_sample_weight=[wva],
+                  callbacks=[lgb.early_stopping(100, verbose=False)])
         return model
 
     test_t = parts["test"]["t"].to_numpy() / 60
@@ -228,10 +249,11 @@ def main() -> None:
     # mais ne crée pas de valeur, et ne doit pas apparaître comme une action dans le WPA.
     sub = (parts["train"]["t"] % 180 == 0).to_numpy()
     Xlr, ylr = augmented(X["train"][sub].reset_index(drop=True), y["train"][sub])
+    wlr = np.tile(w_train[sub], 2)
 
     def fit_logit(columns):
         pipe = make_pipeline(StandardScaler(), LogisticRegression(C=1.0, max_iter=5000, fit_intercept=False))
-        pipe.fit(with_time_interactions(Xlr[columns]), ylr)
+        pipe.fit(with_time_interactions(Xlr[columns]), ylr, logisticregression__sample_weight=wlr)
         return pipe, lambda Z: pipe.predict_proba(with_time_interactions(Z[columns]))[:, 1]
 
     logit, predict_logit = fit_logit(all_columns)
@@ -240,7 +262,7 @@ def main() -> None:
 
     # Calibration isotonique sur une période à part, symétrisée.
     def fit_calibrator(predict):
-        iso = IsotonicRegression(out_of_bounds="clip", y_min=0, y_max=1)
+        iso = IsotonicRegression(out_of_bounds="clip", y_min=PROB_FLOOR, y_max=1 - PROB_FLOOR)
         iso.fit(predict_symmetric(predict, X["calib"]), y["calib"])
         return iso, lambda p: (iso.predict(p) + 1 - iso.predict(1 - p)) / 2
 
@@ -314,7 +336,11 @@ def main() -> None:
         md_table(["Rôle", "Période", "Journées", "Matchs", "États"],
                  [[name, f"{day_str(splits[name][0])} → {day_str(splits[name][-1])}", len(splits[name]),
                    f"{parts[name]['match_id'].nunique():,}", f"{len(parts[name]):,}"]
-                  for name in ("train", "valid", "calib", "test")]),
+                  for name in ("train", "calib", "test")]),
+        "",
+        f"L'entraînement est pondéré : le poids d'un état est divisé par deux tous les {HALF_LIFE_DAYS} jours "
+        f"d'ancienneté, car le jeu change chaque semaine. LightGBM s'arrête sur {EARLY_STOP_SHARE:.0%} des matchs "
+        "d'entraînement, tirés au hasard.",
         "",
         "Un état par minute de jeu, de la minute 1 jusqu'à la fin du match (exclue). Les journées de test "
         "sont postérieures à toutes les autres : le modèle n'a jamais vu ces parties ni leurs patchs.",

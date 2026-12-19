@@ -293,16 +293,35 @@ GROUP BY ALL;
 """
 
 
-def compute_probabilities(con, model: dict) -> pd.DataFrame:
-    states, context = load("wpa_states", con)
-    unknown = {int(h) for col in ("t0_heroes", "t1_heroes") for lst in context[col] for h in lst} - set(model["heroes"])
-    if unknown:
-        raise SystemExit(f"Héros inconnus du modèle : {sorted(unknown)}. Relancer train_model.py.")
-    X = build_features(states, context, model["heroes"])
+def compute_probabilities(con, model: dict, chunk: int = 4000) -> pd.DataFrame:
+    """Probabilité de victoire de Team0 pour chaque état de wpa_states, par paquets de matchs (mémoire)."""
     pipe, iso, cols = model["pipeline"], model["isotonic"], model["columns"]
-    raw = predict_symmetric(lambda Z: pipe.predict_proba(with_time_interactions(Z[cols]))[:, 1], X)
-    wp = (iso.predict(raw) + 1 - iso.predict(1 - raw)) / 2
-    return pd.DataFrame({"match_id": states["match_id"].to_numpy(), "t": states["t"].to_numpy(), "wp": wp})
+    match_ids = [r[0] for r in con.execute("SELECT DISTINCT match_id FROM wpa_states ORDER BY 1").fetchall()]
+    out = []
+    for i in range(0, len(match_ids), chunk):
+        con.execute("CREATE OR REPLACE TEMP TABLE wpa_chunk AS SELECT * FROM wpa_states WHERE match_id IN (SELECT unnest(?))",
+                    [match_ids[i:i + chunk]])
+        states, context = load("wpa_chunk", con)
+        context = context[context["match_id"].isin(match_ids[i:i + chunk])].reset_index(drop=True)
+        unknown = {int(h) for col in ("t0_heroes", "t1_heroes") for lst in context[col] for h in lst} - set(model["heroes"])
+        if unknown:
+            raise SystemExit(f"Héros inconnus du modèle : {sorted(unknown)}. Relancer train_model.py.")
+        X = build_features(states, context, model["heroes"])
+        raw = predict_symmetric(lambda Z: pipe.predict_proba(with_time_interactions(Z[cols]))[:, 1], X)
+        wp = (iso.predict(raw) + 1 - iso.predict(1 - raw)) / 2
+        out.append(pd.DataFrame({"match_id": states["match_id"].to_numpy(), "t": states["t"].to_numpy(), "wp": wp}))
+    return pd.concat(out, ignore_index=True)
+
+
+def biggest_comeback(con) -> tuple[int, float, int]:
+    """Match du test où le futur vainqueur est descendu le plus bas après 10 min : (match_id, minimum, fin).
+
+    Départage les ex aequo par match_id, pour que le rapport et le graphique montrent le même match.
+    """
+    return con.execute("""
+        SELECT w.match_id, min(CASE WHEN s.team0_won THEN w.wp ELSE 1 - w.wp END) AS low, any_value(s.end_t)
+        FROM wpa_wp w JOIN wpa_scope s USING (match_id) WHERE w.t >= 600
+        GROUP BY 1 ORDER BY 2, 1 LIMIT 1""").fetchone()
 
 
 def mmss(t: int) -> str:
@@ -415,10 +434,7 @@ def write_report(con, n_states: int, elapsed: float) -> None:
         FROM wpa_players GROUP BY 1 HAVING count(*) >= 1000 ORDER BY 2 DESC""")
 
     # Exemple : la plus grande remontée (probabilité minimale du vainqueur la plus basse).
-    example = one("""
-        SELECT w.match_id, min(CASE WHEN s.team0_won THEN w.wp ELSE 1 - w.wp END) AS low, any_value(s.end_t)
-        FROM wpa_wp w JOIN wpa_scope s USING (match_id) WHERE w.t >= 600
-        GROUP BY 1 ORDER BY 2 LIMIT 1""")
+    example = biggest_comeback(con)
     swings = q(f"""
         SELECT c.t, c.credit, c.category, p.hero_id, (c.team = 'Team0') = s.team0_won AS winner_side, sum(c.wpa) AS wpa
         FROM wpa_credits c JOIN wpa_scope s USING (match_id)
