@@ -1,6 +1,6 @@
 # Rapport WPA (Win Probability Added)
 
-*Généré par `scripts/compute_wpa.py` le 2026-12-19 13:06 UTC. Ne pas modifier à la main : relancer le script.*
+*Généré par `scripts/compute_wpa.py` le 2026-12-19 13:20 UTC. Ne pas modifier à la main : relancer le script.*
 
 ## Méthode
 
@@ -11,7 +11,7 @@ La probabilité de victoire vient du modèle de régression logistique calibrée
 - **Probabilité de départ moins 0,5** : draft et rangs.
 - **Fin du match** : la probabilité passe à 1 ou 0 ; la variation revient à la destruction du Core.
 
-Côté joueurs, seules les actions individuelles sont créditées : le tueur reçoit le gain d'un kill et la victime la perte ; le gain d'une structure détruite est partagé entre les attaquants selon leurs dégâts aux objectifs ; le joueur qui abandonne reçoit la perte de son équipe. Le reste revient à l'équipe.
+Côté joueurs, seules les actions individuelles sont créditées. Le gain d'un kill est partagé entre le tueur et ses assistants probables : un coéquipier qui a gagné A assistances pendant que son équipe faisait K kills (entre deux instantanés) compte pour A / K, le tueur pour 1. La victime reçoit la perte. Le gain d'une structure détruite est partagé entre les attaquants selon leurs dégâts aux objectifs ; le joueur qui abandonne reçoit la perte de son équipe. Le reste revient à l'équipe.
 
 ## Périmètre et contrôle
 
@@ -47,7 +47,8 @@ Détail par type de crédit :
 
 | Crédit | WPA moyen par match |
 |---|---|
-| kill | +170.4% |
+| assistance | +104.6% |
+| kill | +65.8% |
 | structure détruite | +43.6% |
 | Rejuvenator | +2.6% |
 | draft | +2.5% |
@@ -112,58 +113,59 @@ Gain moyen pour l'équipe qui en profite.
 ## Joueurs
 
 - WPA individuel moyen par match : +14.6% chez les vainqueurs, -2.7% chez les perdants (225,816 joueurs-matchs).
-- Corrélation entre le WPA individuel et kills − morts : 0.81.
+- Les assistants reçoivent 60.6% du gain des kills.
+- Corrélation entre le WPA individuel et kills − morts : 0.67 ; avec kills + assistances − morts : 0.73.
 - Le WPA individuel n'est pas à somme nulle : une structure détruite crédite ses attaquants, mais sa perte est comptée à l'équipe propriétaire, pas à un joueur. D'où un WPA individuel plutôt positif.
-- Il mesure les kills, les morts et la destruction de structures. Les soins, les boucliers et les assistances ne sont pas crédités, faute de données : les héros de soutien sont sous-évalués (voir Paige ou Nurse Harrow, qui gagnent souvent malgré un WPA individuel faible).
+- Il mesure les kills, les assistances, les morts et la destruction de structures. Les soins et les boucliers qui ne mènent pas à un kill ne sont pas crédités, faute de données : les héros de soutien restent en partie sous-évalués.
 
 Héros classés par WPA individuel moyen par match (au moins 1 000 parties) :
 
-| Héros | WPA individuel | dont kills | dont morts | dont structures | Victoires | Parties |
-|---|---|---|---|---|---|---|
-| Haze | +16.9% | +34.9% | -25.1% | +7.2% | 54.3% | 10,051 |
-| Vyper | +15.1% | +30.1% | -25.6% | +10.6% | 50.3% | 2,741 |
-| Grey Talon | +12.9% | +27.9% | -19.8% | +4.9% | 46.0% | 3,772 |
-| Wraith | +12.7% | +26.4% | -23.9% | +10.3% | 45.8% | 4,971 |
-| Vindicta | +12.3% | +31.3% | -25.0% | +6.0% | 49.5% | 6,112 |
-| Mina | +12.2% | +28.9% | -22.4% | +5.8% | 44.9% | 6,592 |
-| Warden | +11.7% | +27.4% | -24.3% | +8.6% | 51.2% | 4,853 |
-| Calico | +11.0% | +30.3% | -24.5% | +5.2% | 51.2% | 4,408 |
-| Venator | +11.0% | +28.7% | -25.3% | +7.6% | 44.5% | 7,296 |
-| Victor | +9.8% | +27.9% | -25.5% | +7.5% | 53.7% | 4,767 |
-| Mirage | +9.6% | +25.7% | -21.6% | +5.6% | 45.5% | 1,870 |
-| Shiv | +9.1% | +31.6% | -27.0% | +4.6% | 48.0% | 8,753 |
-| Drifter | +8.2% | +33.7% | -29.8% | +4.3% | 51.5% | 9,199 |
-| Infernus | +8.0% | +27.7% | -26.9% | +7.3% | 48.6% | 8,402 |
-| Holliday | +7.8% | +24.6% | -21.9% | +5.0% | 49.3% | 4,425 |
-| Deadman Danny | +7.2% | +31.4% | -27.9% | +3.6% | 49.2% | 2,383 |
-| Sinclair | +6.5% | +20.4% | -21.9% | +8.1% | 47.3% | 2,258 |
-| Violet | +6.5% | +24.6% | -24.3% | +6.3% | 48.9% | 2,914 |
-| Seven | +6.2% | +21.6% | -24.4% | +9.1% | 55.4% | 8,361 |
-| Pocket | +6.1% | +23.0% | -23.2% | +6.3% | 44.5% | 4,199 |
-| Lash | +6.1% | +24.7% | -23.3% | +4.6% | 52.8% | 9,008 |
-| Yamato | +6.0% | +29.9% | -29.4% | +5.6% | 48.9% | 4,517 |
-| Silver | +5.8% | +29.0% | -27.9% | +4.7% | 49.8% | 4,963 |
-| Apollo | +5.2% | +27.6% | -28.2% | +5.9% | 51.3% | 3,816 |
-| Graves | +5.0% | +23.8% | -26.6% | +7.8% | 55.3% | 7,337 |
-| Baba | +4.8% | +26.9% | -27.1% | +5.0% | 54.0% | 1,005 |
-| Celeste | +4.5% | +23.7% | -25.1% | +6.0% | 48.0% | 5,050 |
-| Lady Geist | +4.1% | +21.4% | -25.3% | +8.1% | 51.9% | 5,744 |
-| Solomon | +4.1% | +19.1% | -19.7% | +4.7% | 50.1% | 1,688 |
-| Billy | +3.3% | +25.8% | -27.8% | +5.4% | 49.4% | 6,436 |
-| Paradox | +3.2% | +21.4% | -24.1% | +5.9% | 46.5% | 5,958 |
-| Abrams | +2.6% | +24.6% | -27.3% | +5.4% | 51.9% | 6,884 |
-| Ivy | +1.8% | +16.2% | -21.9% | +7.6% | 50.1% | 4,095 |
-| The Doorman | +1.6% | +17.6% | -20.7% | +4.8% | 45.9% | 3,334 |
-| Rat King | +1.4% | +16.6% | -22.8% | +7.6% | 55.1% | 4,851 |
-| Mo & Krill | +0.8% | +20.2% | -24.2% | +4.9% | 49.0% | 3,175 |
-| Viscous | +0.6% | +17.2% | -21.2% | +4.7% | 46.5% | 2,673 |
-| McGinnis | -0.0% | +17.6% | -23.7% | +6.1% | 50.4% | 3,053 |
-| Bebop | -0.4% | +23.9% | -28.0% | +3.6% | 46.2% | 9,118 |
-| Dynamo | -1.0% | +16.0% | -22.1% | +5.2% | 51.7% | 5,973 |
-| Rem | -1.5% | +13.4% | -20.1% | +5.2% | 46.4% | 5,513 |
-| Kelvin | -3.3% | +14.5% | -21.6% | +3.9% | 48.4% | 2,107 |
-| Paige | -4.1% | +12.9% | -22.0% | +5.0% | 55.4% | 7,704 |
-| Nurse Harrow | -6.8% | +10.5% | -19.4% | +2.2% | 50.9% | 3,487 |
+| Héros | WPA individuel | dont kills | dont assistances | dont morts | dont structures | Victoires | Parties |
+|---|---|---|---|---|---|---|---|
+| Rem | +10.3% | +5.4% | +19.8% | -20.1% | +5.2% | 46.4% | 5,513 |
+| Sinclair | +9.7% | +8.2% | +15.4% | -21.9% | +8.1% | 47.3% | 2,258 |
+| Ivy | +9.6% | +6.2% | +17.8% | -21.9% | +7.6% | 50.1% | 4,095 |
+| Grey Talon | +9.6% | +10.8% | +13.8% | -19.8% | +4.9% | 46.0% | 3,772 |
+| Solomon | +9.3% | +7.5% | +16.8% | -19.7% | +4.7% | 50.1% | 1,688 |
+| Dynamo | +9.0% | +6.3% | +19.7% | -22.1% | +5.2% | 51.7% | 5,973 |
+| Holliday | +9.0% | +9.7% | +16.2% | -21.9% | +5.0% | 49.3% | 4,425 |
+| The Doorman | +8.7% | +7.2% | +17.5% | -20.7% | +4.8% | 45.9% | 3,334 |
+| Paige | +8.5% | +5.2% | +20.4% | -22.0% | +5.0% | 55.4% | 7,704 |
+| Rat King | +8.4% | +6.4% | +17.2% | -22.8% | +7.6% | 55.1% | 4,851 |
+| Violet | +8.2% | +9.8% | +16.4% | -24.3% | +6.3% | 48.9% | 2,914 |
+| Viscous | +8.2% | +6.9% | +17.8% | -21.2% | +4.7% | 46.5% | 2,673 |
+| Mirage | +8.0% | +10.1% | +14.0% | -21.6% | +5.6% | 45.5% | 1,870 |
+| Lash | +8.0% | +9.6% | +17.0% | -23.3% | +4.6% | 52.8% | 9,008 |
+| Mina | +7.9% | +11.2% | +13.4% | -22.4% | +5.8% | 44.9% | 6,592 |
+| Warden | +7.5% | +10.5% | +12.7% | -24.3% | +8.6% | 51.2% | 4,853 |
+| Seven | +7.4% | +8.2% | +14.6% | -24.4% | +9.1% | 55.4% | 8,361 |
+| Calico | +7.4% | +12.2% | +14.5% | -24.5% | +5.2% | 51.2% | 4,408 |
+| Vyper | +7.4% | +11.8% | +10.6% | -25.6% | +10.6% | 50.3% | 2,741 |
+| Pocket | +7.4% | +9.2% | +15.1% | -23.2% | +6.3% | 44.5% | 4,199 |
+| Wraith | +7.2% | +9.9% | +11.0% | -23.9% | +10.3% | 45.8% | 4,971 |
+| Mo & Krill | +6.8% | +8.1% | +18.1% | -24.2% | +4.9% | 49.0% | 3,175 |
+| Nurse Harrow | +6.8% | +4.3% | +19.8% | -19.4% | +2.2% | 50.9% | 3,487 |
+| Vindicta | +6.5% | +12.0% | +13.6% | -25.0% | +6.0% | 49.5% | 6,112 |
+| Haze | +6.5% | +13.7% | +10.8% | -25.1% | +7.2% | 54.3% | 10,051 |
+| Lady Geist | +6.1% | +8.3% | +15.0% | -25.3% | +8.1% | 51.9% | 5,744 |
+| Kelvin | +5.9% | +5.7% | +18.0% | -21.6% | +3.9% | 48.4% | 2,107 |
+| Victor | +5.7% | +10.9% | +12.9% | -25.5% | +7.5% | 53.7% | 4,767 |
+| Venator | +5.5% | +11.1% | +12.2% | -25.3% | +7.6% | 44.5% | 7,296 |
+| Paradox | +5.5% | +8.3% | +15.4% | -24.1% | +5.9% | 46.5% | 5,958 |
+| Celeste | +5.3% | +9.3% | +15.1% | -25.1% | +6.0% | 48.0% | 5,050 |
+| McGinnis | +5.2% | +6.8% | +16.0% | -23.7% | +6.1% | 50.4% | 3,053 |
+| Infernus | +4.7% | +11.2% | +13.2% | -26.9% | +7.3% | 48.6% | 8,402 |
+| Graves | +4.1% | +9.3% | +13.6% | -26.6% | +7.8% | 55.3% | 7,337 |
+| Baba | +3.6% | +10.7% | +15.0% | -27.1% | +5.0% | 54.0% | 1,005 |
+| Apollo | +3.1% | +11.3% | +14.2% | -28.2% | +5.9% | 51.3% | 3,816 |
+| Abrams | +2.8% | +9.7% | +15.1% | -27.3% | +5.4% | 51.9% | 6,884 |
+| Silver | +2.7% | +11.7% | +14.3% | -27.9% | +4.7% | 49.8% | 4,963 |
+| Deadman Danny | +2.7% | +12.7% | +14.2% | -27.9% | +3.6% | 49.2% | 2,383 |
+| Billy | +2.6% | +10.3% | +14.7% | -27.8% | +5.4% | 49.4% | 6,436 |
+| Shiv | +2.5% | +12.3% | +12.7% | -27.0% | +4.6% | 48.0% | 8,753 |
+| Yamato | +2.0% | +12.0% | +13.9% | -29.4% | +5.6% | 48.9% | 4,517 |
+| Bebop | +1.7% | +9.6% | +16.4% | -28.0% | +3.6% | 46.2% | 9,118 |
+| Drifter | +1.3% | +13.4% | +13.4% | -29.8% | +4.3% | 51.5% | 9,199 |
 
 ## Exemple : la plus grande remontée du test
 
@@ -185,23 +187,24 @@ Match 149953651 : la probabilité du vainqueur est descendue à 0.0% après 10 m
 
 | Instant | Crédit | Détail | Héros | Pour | WPA |
 |---|---|---|---|---|---|
-| 40:31 | kill |  | Mina | vainqueur | +13.3% |
-| 37:56 | kill |  | Rat King | vainqueur | +12.5% |
-| 41:13 | kill |  | Lash | vainqueur | +12.3% |
-| 40:44 | kill |  | Drifter | perdant | +12.1% |
-| 39:03 | kill |  | Bebop | perdant | +12.1% |
-| 40:37 | kill |  | Kelvin | vainqueur | +11.4% |
-| 37:44 | kill |  | Lash | vainqueur | +11.4% |
-| 41:42 | kill |  | Lash | vainqueur | +10.6% |
-| 37:32 | kill |  | Rat King | vainqueur | +10.4% |
-| 42:00 | kill |  | Ivy | vainqueur | +9.1% |
+| 20:28 | structure détruite | tier2 | Haze | perdant | +5.6% |
+| 42:32 | structure détruite | core | Ivy | vainqueur | +4.3% |
+| 10:41 | structure détruite | tier1 | Drifter | perdant | +4.2% |
+| 18:03 | structure détruite | tier2 | Shiv | perdant | +4.1% |
+| 42:32 | structure détruite | core | Rat King | vainqueur | +4.1% |
+| 35:46 | Rejuvenator |  | — | vainqueur | +4.1% |
+| 35:46 | Rejuvenator |  | — | perdant | -4.1% |
+| 39:03 | assistance |  | Haze | perdant | +4.0% |
+| 39:03 | kill |  | Bebop | perdant | +4.0% |
+| 39:03 | assistance |  | Holliday | perdant | +4.0% |
 
 ## Limites
 
-- **Pas d'assistants par kill** dans les données : le tueur reçoit tout le gain, ce qui favorise les joueurs qui achèvent.
+- **Les assistants de chaque kill sont estimés** : les données ne donnent que le nombre d'assistances par intervalle de 3 à 5 minutes. Le partage est juste en moyenne, pas kill par kill.
+- **Compter le tueur et chaque assistant à égalité est une convention.** Créditer le tueur seul favorise les héros qui achèvent (Haze passe alors en tête) ; le partage favorise les soutiens. Pour départager les deux règles, il faudrait vérifier laquelle prédit le mieux les résultats futurs d'un joueur, mais trop peu de joueurs reviennent dans l'échantillon actuel pour le tester.
 - **L'économie est créditée à l'équipe** : le farm n'est pas encore réparti entre les joueurs, ce qui défavorise les rôles qui farment.
 - **Les dégâts aux objectifs** ne sont connus qu'aux instantanés : la part de chaque attaquant est mesurée sur l'intervalle de 3 à 5 minutes qui contient la destruction.
 - **La récupération du Rejuvenator est datée par estimation**, et `team_claimed` ne dit pas comment les cristaux ont été partagés (voir docs/mecaniques-du-jeu.md).
 - **Le WPA mesure une association, pas un effet causal** : il dépend du modèle et de sa calibration.
 
-*Calcul : 129 s.*
+*Calcul : 128 s.*

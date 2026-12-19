@@ -12,7 +12,8 @@ Par construction, la somme des WPA d'une équipe sur un match vaut +0,5 pour le 
 pour le perdant ; le script le vérifie.
 
 Attribution aux joueurs (actions individuelles) :
-    - kill : le tueur reçoit le gain de son équipe, la victime la perte de la sienne ;
+    - kill : le gain de l'équipe est partagé entre le tueur et ses assistants probables (voir
+      wpa_kill_shares), la victime reçoit la perte de la sienne ;
     - structure détruite (Core compris) : le gain de l'équipe est partagé entre ses joueurs selon les
       dégâts aux objectifs (boss_damage) gagnés dans l'intervalle d'instantanés qui la contient ;
     - abandon : le joueur qui part reçoit la perte de son équipe.
@@ -42,7 +43,7 @@ from train_model import HEROES_CSV, WPA_MODEL_PATH, build_features, load, md_tab
 REPORT_PATH = PROJECT_ROOT / "docs" / "rapport-wpa.md"
 
 # Libellés des crédits. Les quatre premiers vont à un joueur, les autres à l'équipe.
-PLAYER_CREDITS = ["kill", "mort", "structure détruite", "abandon"]
+PLAYER_CREDITS = ["kill", "assistance", "mort", "structure détruite", "abandon"]
 TEAM_CREDITS = ["draft", "économie", "temps", "structure perdue", "Mid-Boss", "Rejuvenator",
                 "kill par un PNJ", "abandon adverse", "fin de partie"]
 
@@ -169,13 +170,57 @@ SELECT st.event_id, st.match_id, st.t, dmg.player_slot,
             ELSE 1.0 / count(*) OVER (PARTITION BY st.event_id) END AS share
 FROM st JOIN dmg USING (event_id);
 
+-- Kills : part du tueur et de ses assistants probables. Les données ne disent pas qui a assisté
+-- chaque kill, seulement combien d'assistances chaque joueur a gagnées entre deux instantanés.
+-- Si l'équipe a fait K kills dans l'intervalle et qu'un coéquipier y a gagné A assistances, il a
+-- participé en moyenne à A / K de ces kills (plafonné à 1). Le tueur compte pour 1 ; le gain du kill
+-- est partagé au prorata. Sans assistance connue, le tueur reçoit tout.
+CREATE OR REPLACE TABLE wpa_kill_shares AS
+WITH kills AS (
+    SELECT event_id, match_id, t, gain_team, actor_slot FROM wpa_event_values
+    WHERE kind = 'kill' AND actor_slot IS NOT NULL
+),
+snap_times AS (SELECT DISTINCT match_id, t FROM snapshots),
+iv AS (
+    SELECT k.*, coalesce(pv.t, 0) AS t0, nx.t AS t1
+    FROM kills k
+    ASOF LEFT JOIN snap_times pv ON pv.match_id = k.match_id AND k.t > pv.t
+    ASOF LEFT JOIN snap_times nx ON nx.match_id = k.match_id AND k.t <= nx.t
+),
+team_kills AS (
+    SELECT iv.event_id, count(*) AS n_kills
+    FROM iv JOIN deaths d ON d.match_id = iv.match_id AND d.killer_team = iv.gain_team AND d.victim_team <> iv.gain_team
+         AND d.t > iv.t0 AND d.t <= iv.t1
+    GROUP BY 1
+),
+w AS (
+    SELECT iv.event_id, p.player_slot, p.player_slot = iv.actor_slot AS is_killer,
+           CASE WHEN p.player_slot = iv.actor_slot THEN 1.0
+                WHEN tk.n_kills IS NULL THEN 0.0
+                ELSE least(greatest(coalesce(a1.assists, 0)::BIGINT - coalesce(a0.assists, 0)::BIGINT, 0)::DOUBLE
+                           / tk.n_kills, 1.0) END AS w
+    FROM iv
+    JOIN players p ON p.match_id = iv.match_id AND p.team = iv.gain_team
+    LEFT JOIN team_kills tk ON tk.event_id = iv.event_id
+    LEFT JOIN snapshots a1 ON a1.match_id = iv.match_id AND a1.player_slot = p.player_slot AND a1.t = iv.t1
+    LEFT JOIN snapshots a0 ON a0.match_id = iv.match_id AND a0.player_slot = p.player_slot AND a0.t = iv.t0
+)
+SELECT event_id, player_slot, is_killer, w / sum(w) OVER (PARTITION BY event_id) AS share
+FROM w;
+
 -- Crédits : une ligne par (événement, bénéficiaire). wpa est vu de l'équipe `team`.
 CREATE OR REPLACE TABLE wpa_credits AS
 WITH ev AS (SELECT * FROM wpa_event_values)
--- Kills : le tueur (ou l'équipe si le tueur n'est pas un joueur adverse) et la victime.
-SELECT match_id, t, event_id, gain_team AS team, actor_slot AS player_slot,
-       CASE WHEN actor_slot IS NULL THEN 'kill par un PNJ' ELSE 'kill' END AS credit, gain AS wpa, NULL AS category
-FROM ev WHERE kind = 'kill'
+-- Kills : l'équipe si le tueur n'est pas un joueur adverse ; sinon le tueur et ses assistants
+-- probables (wpa_kill_shares). La victime reçoit la perte de son équipe.
+SELECT match_id, t, event_id, gain_team AS team, NULL::INTEGER AS player_slot, 'kill par un PNJ' AS credit,
+       gain AS wpa, NULL AS category
+FROM ev WHERE kind = 'kill' AND actor_slot IS NULL
+UNION ALL
+SELECT ev.match_id, ev.t, ev.event_id, ev.gain_team, ks.player_slot,
+       CASE WHEN ks.is_killer THEN 'kill' ELSE 'assistance' END, ev.gain * ks.share, NULL
+FROM ev JOIN wpa_kill_shares ks ON ks.event_id = ev.event_id
+WHERE ev.kind = 'kill'
 UNION ALL
 SELECT match_id, t, event_id, loser_team, loser_slot, 'mort', -gain, NULL FROM ev WHERE kind = 'kill'
 UNION ALL
@@ -234,7 +279,9 @@ SELECT match_id, 0, NULL, 'Team1', NULL, 'draft', 0.5 - wp, NULL FROM wpa_wp WHE
 CREATE OR REPLACE TABLE wpa_players AS
 SELECT p.match_id, p.player_slot, p.team, p.hero_id, (p.team = 'Team0') = s.team0_won AS won,
        p.final_kills AS kills, p.final_deaths AS deaths,
+       p.final_assists AS assists,
        coalesce(sum(c.wpa) FILTER (WHERE c.credit = 'kill'), 0)               AS wpa_kills,
+       coalesce(sum(c.wpa) FILTER (WHERE c.credit = 'assistance'), 0)         AS wpa_assists,
        coalesce(sum(c.wpa) FILTER (WHERE c.credit = 'mort'), 0)               AS wpa_deaths,
        coalesce(sum(c.wpa) FILTER (WHERE c.credit = 'structure détruite'), 0) AS wpa_structures,
        coalesce(sum(c.wpa) FILTER (WHERE c.credit = 'abandon'), 0)            AS wpa_abandon,
@@ -282,7 +329,7 @@ def write_report(con, n_states: int, elapsed: float) -> None:
         WHERE (c.team = 'Team0') = s.team0_won
         GROUP BY 1 ORDER BY 2 DESC""")
     winners_net = q("""
-        SELECT CASE WHEN c.credit IN ('kill', 'mort', 'kill par un PNJ') THEN 'Kills et morts'
+        SELECT CASE WHEN c.credit IN ('kill', 'assistance', 'mort', 'kill par un PNJ') THEN 'Kills et morts'
                     WHEN c.credit IN ('structure détruite', 'structure perdue') THEN 'Structures (Core compris)'
                     WHEN c.credit IN ('Mid-Boss', 'Rejuvenator') THEN 'Mid-Boss et Rejuvenator'
                     WHEN c.credit IN ('abandon', 'abandon adverse') THEN 'Abandons'
@@ -297,9 +344,9 @@ def write_report(con, n_states: int, elapsed: float) -> None:
     movement = q("""
         SELECT credit_group, sum(abs(v)) / (SELECT sum(abs(v)) FROM (
                    SELECT sum(wpa) v FROM wpa_credits WHERE team = 'Team0'
-                   GROUP BY match_id, t, coalesce(event_id, -1), CASE WHEN credit IN ('kill', 'mort', 'kill par un PNJ') THEN 'kill'
+                   GROUP BY match_id, t, coalesce(event_id, -1), CASE WHEN credit IN ('kill', 'assistance', 'mort', 'kill par un PNJ') THEN 'kill'
                         WHEN credit IN ('structure détruite', 'structure perdue') THEN 'structure' ELSE credit END)) AS share
-        FROM (SELECT CASE WHEN credit IN ('kill', 'mort', 'kill par un PNJ') THEN 'kills'
+        FROM (SELECT CASE WHEN credit IN ('kill', 'assistance', 'mort', 'kill par un PNJ') THEN 'kills'
                           WHEN credit IN ('structure détruite', 'structure perdue') THEN 'structures'
                           ELSE credit END AS credit_group, sum(wpa) AS v
               FROM wpa_credits WHERE team = 'Team0'
@@ -356,10 +403,15 @@ def write_report(con, n_states: int, elapsed: float) -> None:
 
     players = one("""
         SELECT avg(wpa_individual) FILTER (WHERE won), avg(wpa_individual) FILTER (WHERE NOT won),
-               corr(wpa_individual, kills::DOUBLE - deaths::DOUBLE), count(*)
+               corr(wpa_individual, kills::DOUBLE - deaths::DOUBLE), count(*),
+               corr(wpa_individual, kills::DOUBLE + assists::DOUBLE - deaths::DOUBLE)
         FROM wpa_players""")
+    assist_share = one("""
+        SELECT sum(wpa) FILTER (WHERE credit = 'assistance') / sum(wpa) FILTER (WHERE credit IN ('kill', 'assistance'))
+        FROM wpa_credits""")[0]
     heroes = q("""
-        SELECT hero_id, avg(wpa_individual), avg(wpa_kills), avg(wpa_deaths), avg(wpa_structures), avg(won::INT), count(*)
+        SELECT hero_id, avg(wpa_individual), avg(wpa_kills), avg(wpa_assists), avg(wpa_deaths), avg(wpa_structures),
+               avg(won::INT), count(*)
         FROM wpa_players GROUP BY 1 HAVING count(*) >= 1000 ORDER BY 2 DESC""")
 
     # Exemple : la plus grande remontée (probabilité minimale du vainqueur la plus basse).
@@ -372,7 +424,7 @@ def write_report(con, n_states: int, elapsed: float) -> None:
         FROM wpa_credits c JOIN wpa_scope s USING (match_id)
         LEFT JOIN players p ON p.match_id = c.match_id AND p.player_slot = c.player_slot
         WHERE c.match_id = {example[0]} AND c.credit NOT IN ('mort', 'structure perdue', 'temps', 'économie', 'draft')
-              AND (c.team = 'Team0') = s.team0_won OR (c.match_id = {example[0]} AND c.credit IN ('kill', 'kill par un PNJ', 'structure détruite', 'Mid-Boss', 'Rejuvenator') AND (c.team = 'Team0') <> s.team0_won)
+              AND (c.team = 'Team0') = s.team0_won OR (c.match_id = {example[0]} AND c.credit IN ('kill', 'assistance', 'kill par un PNJ', 'structure détruite', 'Mid-Boss', 'Rejuvenator') AND (c.team = 'Team0') <> s.team0_won)
         GROUP BY ALL ORDER BY abs(sum(c.wpa)) DESC LIMIT 10""")
     # Probabilité aux instants des instantanés de stats (toujours évaluée : ce sont des événements « économie »).
     curve = q(f"""
@@ -401,10 +453,11 @@ def write_report(con, n_states: int, elapsed: float) -> None:
         "- **Probabilité de départ moins 0,5** : draft et rangs.",
         "- **Fin du match** : la probabilité passe à 1 ou 0 ; la variation revient à la destruction du Core.",
         "",
-        "Côté joueurs, seules les actions individuelles sont créditées : le tueur reçoit le gain d'un kill et "
-        "la victime la perte ; le gain d'une structure détruite est partagé entre les attaquants selon leurs "
-        "dégâts aux objectifs ; le joueur qui abandonne reçoit la perte de son équipe. Le reste revient à "
-        "l'équipe.",
+        "Côté joueurs, seules les actions individuelles sont créditées. Le gain d'un kill est partagé entre "
+        "le tueur et ses assistants probables : un coéquipier qui a gagné A assistances pendant que son équipe "
+        "faisait K kills (entre deux instantanés) compte pour A / K, le tueur pour 1. La victime reçoit la "
+        "perte. Le gain d'une structure détruite est partagé entre les attaquants selon leurs dégâts aux "
+        "objectifs ; le joueur qui abandonne reçoit la perte de son équipe. Le reste revient à l'équipe.",
         "",
         "## Périmètre et contrôle",
         "",
@@ -453,17 +506,21 @@ def write_report(con, n_states: int, elapsed: float) -> None:
         "",
         f"- WPA individuel moyen par match : {pct(players[0])} chez les vainqueurs, {pct(players[1])} chez les perdants "
         f"({players[3]:,} joueurs-matchs).",
-        f"- Corrélation entre le WPA individuel et kills − morts : {players[2]:.2f}.",
+        f"- Les assistants reçoivent {assist_share:.1%} du gain des kills.",
+        f"- Corrélation entre le WPA individuel et kills − morts : {players[2]:.2f} ; avec kills + assistances − "
+        f"morts : {players[4]:.2f}.",
         "- Le WPA individuel n'est pas à somme nulle : une structure détruite crédite ses attaquants, mais sa "
         "perte est comptée à l'équipe propriétaire, pas à un joueur. D'où un WPA individuel plutôt positif.",
-        "- Il mesure les kills, les morts et la destruction de structures. Les soins, les boucliers et les "
-        "assistances ne sont pas crédités, faute de données : les héros de soutien sont sous-évalués "
-        "(voir Paige ou Nurse Harrow, qui gagnent souvent malgré un WPA individuel faible).",
+        "- Il mesure les kills, les assistances, les morts et la destruction de structures. Les soins et les "
+        "boucliers qui ne mènent pas à un kill ne sont pas crédités, faute de données : les héros de soutien "
+        "restent en partie sous-évalués.",
         "",
         "Héros classés par WPA individuel moyen par match (au moins 1 000 parties) :",
         "",
-        md_table(["Héros", "WPA individuel", "dont kills", "dont morts", "dont structures", "Victoires", "Parties"],
-                 [[name(h), pct(w), pct(k), pct(d), pct(s), f"{v:.1%}", f"{n:,}"] for h, w, k, d, s, v, n in heroes]),
+        md_table(["Héros", "WPA individuel", "dont kills", "dont assistances", "dont morts", "dont structures",
+                  "Victoires", "Parties"],
+                 [[name(h), pct(w), pct(k), pct(a), pct(d), pct(s), f"{v:.1%}", f"{n:,}"]
+                  for h, w, k, a, d, s, v, n in heroes]),
         "",
         "## Exemple : la plus grande remontée du test",
         "",
@@ -478,8 +535,12 @@ def write_report(con, n_states: int, elapsed: float) -> None:
         "",
         "## Limites",
         "",
-        "- **Pas d'assistants par kill** dans les données : le tueur reçoit tout le gain, ce qui favorise les "
-        "joueurs qui achèvent.",
+        "- **Les assistants de chaque kill sont estimés** : les données ne donnent que le nombre d'assistances "
+        "par intervalle de 3 à 5 minutes. Le partage est juste en moyenne, pas kill par kill.",
+        "- **Compter le tueur et chaque assistant à égalité est une convention.** Créditer le tueur seul "
+        "favorise les héros qui achèvent (Haze passe alors en tête) ; le partage favorise les soutiens. Pour "
+        "départager les deux règles, il faudrait vérifier laquelle prédit le mieux les résultats futurs d'un "
+        "joueur, mais trop peu de joueurs reviennent dans l'échantillon actuel pour le tester.",
         "- **L'économie est créditée à l'équipe** : le farm n'est pas encore réparti entre les joueurs, ce qui "
         "défavorise les rôles qui farment.",
         "- **Les dégâts aux objectifs** ne sont connus qu'aux instantanés : la part de chaque attaquant est "

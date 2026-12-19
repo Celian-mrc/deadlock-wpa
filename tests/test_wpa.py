@@ -117,3 +117,25 @@ def test_equipe_invalide_ignoree_sans_casser_la_conservation(con):
     assert credits(con, "t = 1208 AND credit = 'Rejuvenator'") == []
     # La mort du boss, elle, reste créditée à l'équipe qui l'a tué.
     assert [r[1] for r in credits(con, "t = 1200 AND credit = 'Mid-Boss'")] == ["Team0", "Team1"]
+
+
+def test_assistances_partagent_le_credit_du_kill(con):
+    """Le joueur 3 gagne une assistance entre 0 et 180 s, intervalle où Team0 fait un seul kill (à 100 s,
+    par le joueur 1) : il a donc participé à ce kill, et le gain se partage à parts égales."""
+    con.execute("UPDATE snapshots SET assists = 1 WHERE player_slot = 3")
+    con.execute(scope_sql([DAY]))
+    build_states(con, "wpa_states", queries="wpa_queries")
+    con.execute(FAKE_WP)
+    con.execute(ATTRIBUTION_SQL)
+    delta = wp(con, 100) - wp(con, 99)
+    rows = {(r[2], r[3]): r[4] for r in credits(con, "t = 100 AND credit IN ('kill', 'assistance', 'mort')")}
+    assert rows[(1, "kill")] == pytest.approx(delta / 2)
+    assert rows[(3, "assistance")] == pytest.approx(delta / 2)
+    assert rows[(7, "mort")] == pytest.approx(-delta)  # la victime porte toute la perte
+    assert all(v == 0 for (slot, credit), v in rows.items() if credit == "assistance" and slot != 3)
+    # L'assistance gagnée entre 180 et 360 s n'existe pas (cumul inchangé) : le kill de 200 s par Team1
+    # et ceux de Team0 hors de l'intervalle restent entièrement au tueur.
+    p3 = con.execute("SELECT wpa_assists FROM wpa_players WHERE player_slot = 3").fetchone()[0]
+    assert p3 == pytest.approx(delta / 2)
+    totals = dict(con.execute("SELECT team, sum(wpa) FROM wpa_credits GROUP BY team").fetchall())
+    assert totals["Team0"] == pytest.approx(0.5, abs=1e-9)
