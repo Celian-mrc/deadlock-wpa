@@ -1,6 +1,6 @@
 # Rapport WPA (Win Probability Added)
 
-*Généré par `scripts/compute_wpa.py` le 2026-12-19 12:52 UTC. Ne pas modifier à la main : relancer le script.*
+*Généré par `scripts/compute_wpa.py` le 2026-12-19 12:59 UTC. Ne pas modifier à la main : relancer le script.*
 
 ## Méthode
 
@@ -196,4 +196,4 @@ Match 149953651 : la probabilité du vainqueur est descendue à 0.0% après 10 m
 - **La récupération du Rejuvenator est datée par estimation**, et `team_claimed` ne dit pas comment les cristaux ont été partagés (voir docs/mecaniques-du-jeu.md).
 - **Le WPA mesure une association, pas un effet causal** : il dépend du modèle et de sa calibration.
 
-*Calcul : 130 s.*
+*Calcul : 133 s.*

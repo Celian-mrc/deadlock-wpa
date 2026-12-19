@@ -57,7 +57,7 @@ def scope_sql(test_days: list[str]) -> str:
            c.owner_team AS core_owner
     FROM matches m
     LEFT JOIN (
-        SELECT * FROM objectives WHERE category = 'core' AND destroyed_time_s IS NOT NULL
+        SELECT * FROM objectives WHERE category = 'core' AND destroyed_time_s IS NOT NULL AND owner_team IN ('Team0', 'Team1')
         QUALIFY row_number() OVER (PARTITION BY match_id ORDER BY destroyed_time_s) = 1
     ) c ON c.match_id = m.match_id
     WHERE m.start_time::DATE IN ({days});
@@ -77,15 +77,19 @@ def scope_sql(test_days: list[str]) -> str:
         SELECT match_id, destroyed_time_s::BIGINT, 'structure',
                CASE WHEN owner_team = 'Team0' THEN 'Team1' ELSE 'Team0' END, owner_team, NULL, NULL, category
         FROM objectives
-        WHERE destroyed_time_s IS NOT NULL AND category <> 'core'
+        WHERE destroyed_time_s IS NOT NULL AND category <> 'core' AND owner_team IN ('Team0', 'Team1')
         UNION ALL
         SELECT match_id, t::BIGINT, 'midboss', team_killed,
                CASE WHEN team_killed = 'Team0' THEN 'Team1' ELSE 'Team0' END, NULL, NULL, NULL
         FROM mid_boss
+        -- Une équipe vide ou « Spectator » (permise par le format) ne peut pas être créditée : la
+        -- table d'états n'en tient pas compte non plus, l'événement est ignoré.
+        WHERE team_killed IN ('Team0', 'Team1')
         UNION ALL
         SELECT match_id, claim_t::BIGINT, 'rejuvenator', team_claimed,
                CASE WHEN team_claimed = 'Team0' THEN 'Team1' ELSE 'Team0' END, NULL, NULL, NULL
         FROM mid_boss
+        WHERE team_claimed IN ('Team0', 'Team1')
         UNION ALL
         SELECT match_id, abandon_time_s::BIGINT, 'abandon',
                CASE WHEN team = 'Team0' THEN 'Team1' ELSE 'Team0' END, team, NULL, player_slot, NULL
