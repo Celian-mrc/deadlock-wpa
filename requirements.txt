@@ -1,0 +1,6 @@
+duckdb>=1.5
+numpy>=2.0
+pandas>=2.3
+scikit-learn>=1.9
+lightgbm>=4.6
+joblib>=1.5

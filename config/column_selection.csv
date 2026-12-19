@@ -1,0 +1,165 @@
+colonne,decision,role,part_volume_pct,raison
+match_id,garder,cle,0.024,"Identifiant du match, clé de toutes les jointures"
+start_time,garder,cle,0.012,Date du match : fenêtre de patchs et split temporel entraînement/test
+duration_s,controle,controle,0.016,Fuite (connue seulement à la fin) ; sert à vérifier la fin de la timeline
+match_mode,garder,filtre,0.002,Ne garder que le Ranked
+game_mode,garder,filtre,0.002,"Ne garder que le mode Normal (exclut Street Brawl, bac à sable…)"
+average_badge_team0,exclure,aucun,0.0,Toujours 0 en Ranked : utiliser average_badge
+average_badge_team1,exclure,aucun,0.0,Toujours 0 en Ranked : utiliser average_badge
+winning_team,garder,label,0.003,Ce que le modèle prédit
+match_outcome,garder,filtre,0.0,Exclure les matchs Error/Draw
+bot_difficulty,exclure,aucun,0.001,Concerne d'autres modes de jeu
+objectives_mask_team0,controle,controle,0.005,Fuite : état final des structures ; sert à vérifier la timeline des objectifs
+objectives_mask_team1,controle,controle,0.005,Fuite : état final des structures ; sert à vérifier la timeline des objectifs
+is_high_skill_range_parties,exclure,aucun,0.002,Constante dans l'échantillon Ranked
+low_pri_pool,garder,filtre,0.0,Filtre de qualité peu coûteux (constant en Ranked dans l'échantillon)
+new_player_pool,garder,filtre,0.001,Filtre de qualité peu coûteux (constant en Ranked dans l'échantillon)
+not_scored,garder,filtre,0.0,Filtre de qualité peu coûteux (constant en Ranked dans l'échantillon)
+game_mode_version,garder,filtre,0.002,Version de la carte et du mode : marqueur de patch
+objectives.destroyed_time_s,garder,evenement,0.284,Instant de destruction de la structure (0 = jamais détruite)
+objectives.creep_damage,exclure,aucun,0.544,"Fuite : totaux de fin de match, sans usage de contrôle"
+objectives.creep_damage_mitigated,exclure,aucun,0.013,"Fuite : totaux de fin de match, sans usage de contrôle"
+objectives.player_damage,exclure,aucun,0.646,"Fuite : totaux de fin de match, sans usage de contrôle"
+objectives.player_damage_mitigated,exclure,aucun,0.013,"Fuite : totaux de fin de match, sans usage de contrôle"
+objectives.first_damage_time_s,phase2,evenement,0.288,Horodatage légitime : depuis quand un objectif est attaqué
+objectives.team_objective,garder,evenement,0.094,"Type de structure (Tier1/Tier2, BarrackBoss, Titan, Core…)"
+objectives.team,garder,evenement,0.099,Équipe propriétaire de la structure (pas celle qui l'a détruite)
+objectives.player_spirit_damage,exclure,aucun,0.585,"Fuite : totaux de fin de match, sans usage de contrôle"
+mid_boss.team_killed,garder,evenement,0.009,"Mid-Boss : qui l'a tué, qui a récupéré le bonus, à quel moment"
+mid_boss.team_claimed,garder,evenement,0.009,"Mid-Boss : qui l'a tué, qui a récupéré le bonus, à quel moment"
+mid_boss.destroyed_time_s,garder,evenement,0.032,"Mid-Boss : qui l'a tué, qui a récupéré le bonus, à quel moment"
+street_brawl_rounds.round_duration_s,exclure,aucun,0.041,Concerne d'autres modes de jeu
+street_brawl_rounds.winning_team,exclure,aucun,0.007,Concerne d'autres modes de jeu
+team_score,exclure,aucun,0.005,Toujours vide en Ranked
+match_tracked_stats,exclure,aucun,0.0,Toujours vide en Ranked
+team0_tracked_stats,exclure,aucun,0.0,Toujours vide en Ranked
+team1_tracked_stats,exclure,aucun,0.0,Toujours vide en Ranked
+account_id,garder,cle,0.316,"Joueur, pour agréger le WPA par joueur (à pseudonymiser avant toute publication)"
+player_slot,garder,cle,0.029,Identifie le joueur dans le match ; c'est aussi la valeur de death_details.killer_player_slot
+team,garder,cle,0.008,Équipe du joueur
+kills,controle,controle,0.041,Fuite : totaux finaux ; servent à vérifier les séries temporelles
+deaths,controle,controle,0.038,Fuite : totaux finaux ; servent à vérifier les séries temporelles
+assists,controle,controle,0.044,Fuite : totaux finaux ; servent à vérifier les séries temporelles
+net_worth,controle,controle,0.153,Fuite : totaux finaux ; servent à vérifier les séries temporelles
+hero_id,garder,contexte,0.047,Héros joué : base du draft
+last_hits,exclure,aucun,0.076,"Fuite : totaux de fin de match, sans usage de contrôle"
+denies,exclure,aucun,0.032,"Fuite : totaux de fin de match, sans usage de contrôle"
+ability_points,exclure,aucun,0.031,"Fuite : totaux de fin de match, sans usage de contrôle"
+party,exclure,aucun,0.0,Toujours vide en Ranked
+assigned_lane,garder,contexte,0.013,"Lane de départ, connue dès la minute 0"
+player_level,exclure,aucun,0.031,Redondant : identique à la dernière valeur de stats.level
+abandon_match_time_s,garder,evenement,0.003,Abandon : événement légitime à partir du moment où il se produit (0 = pas d'abandon)
+ability_stats,exclure,aucun,0.063,"Clés numériques opaques, remplie dans 32 % des lignes"
+stats_type_stat,exclure,aucun,5.244,108 nombres sans libellé (5 % du volume)
+book_reward.book_id,exclure,aucun,0.0,"Méta-progression du compte (XP, livres, récompenses, votes), sans effet sur la partie"
+book_reward.xp_amount,exclure,aucun,0.0,"Méta-progression du compte (XP, livres, récompenses, votes), sans effet sur la partie"
+book_reward.starting_xp,exclure,aucun,0.0,"Méta-progression du compte (XP, livres, récompenses, votes), sans effet sur la partie"
+death_details.game_time_s,garder,evenement,0.702,"Morts à la seconde : source de vérité (concorde à 100 % avec le total final, contrairement à stats.deaths)"
+death_details.killer_player_slot,garder,attribution,0.239,"Tueur de chaque mort (0 = pas un joueur, 0,3 % des cas) ; le lake ne donne pas d'assistants par kill"
+death_details.death_pos,phase2,attribution,3.617,"Positions des morts : proximité pour l'attribution (3,6 % du volume chacune)"
+death_details.killer_pos,phase2,attribution,3.611,"Positions des morts : proximité pour l'attribution (3,6 % du volume chacune)"
+death_details.death_duration_s,garder,etat,0.403,Durée de la mort : savoir qui est mort à l'instant t
+items.game_time_s,garder,evenement,3.023,Achats horodatés (item_id à traduire via l'API d'assets)
+items.item_id,garder,evenement,2.237,Achats horodatés (item_id à traduire via l'API d'assets)
+items.upgrade_id,phase2,evenement,1.331,"Détail des objets, sens à établir (les améliorations de capacités semblent mélangées aux objets)"
+items.sold_time_s,garder,evenement,1.079,Revente (0 = jamais revendu) : nécessaire pour savoir ce que le joueur possède à t
+items.flags,phase2,evenement,0.271,"Détail des objets, sens à établir (les améliorations de capacités semblent mélangées aux objets)"
+items.imbued_ability_id,phase2,evenement,0.281,"Détail des objets, sens à établir (les améliorations de capacités semblent mélangées aux objets)"
+items.upgrade_info,phase2,evenement,0.426,"Détail des objets, sens à établir (les améliorations de capacités semblent mélangées aux objets)"
+stats.time_stamp_s,garder,etat,0.088,"Horodatage des instantanés : 180 à 900 s, puis toutes les 300 s, plus la fin"
+stats.net_worth,garder,etat,1.244,Économie : la variable qu'on attend la plus prédictive
+stats.gold_player,garder,attribution,1.024,Souls gagnées sur les kills : rattacher au kill le gain visible seulement à l'instantané suivant
+stats.gold_player_orbs,garder,attribution,0.015,Souls gagnées sur les kills : rattacher au kill le gain visible seulement à l'instantané suivant
+stats.gold_lane_creep_orbs,phase2,etat,1.055,"Farm détaillé ; en MVP, farm = gain de net worth moins kills et objectifs (approximation : les sources ne s'additionnent pas exactement, écart médian d'environ 3 %)"
+stats.gold_neutral_creep_orbs,phase2,etat,0.218,"Farm détaillé ; en MVP, farm = gain de net worth moins kills et objectifs (approximation : les sources ne s'additionnent pas exactement, écart médian d'environ 3 %)"
+stats.gold_boss,garder,attribution,0.69,"Souls des objectifs : sans elles, détruire un bâtiment fait bouger la courbe dans le mauvais sens (effet médiateur)"
+stats.gold_boss_orb,garder,attribution,0.015,"Souls des objectifs : sans elles, détruire un bâtiment fait bouger la courbe dans le mauvais sens (effet médiateur)"
+stats.gold_treasure,phase2,etat,0.41,"Farm détaillé ; en MVP, farm = gain de net worth moins kills et objectifs (approximation : les sources ne s'additionnent pas exactement, écart médian d'environ 3 %)"
+stats.gold_denied,phase2,etat,0.394,"Farm détaillé ; en MVP, farm = gain de net worth moins kills et objectifs (approximation : les sources ne s'additionnent pas exactement, écart médian d'environ 3 %)"
+stats.gold_death_loss,garder,attribution,0.547,Souls perdues en mourant
+stats.gold_lane_creep,phase2,etat,1.063,"Farm détaillé ; en MVP, farm = gain de net worth moins kills et objectifs (approximation : les sources ne s'additionnent pas exactement, écart médian d'environ 3 %)"
+stats.gold_neutral_creep,phase2,etat,0.881,"Farm détaillé ; en MVP, farm = gain de net worth moins kills et objectifs (approximation : les sources ne s'additionnent pas exactement, écart médian d'environ 3 %)"
+stats.kills,garder,etat,0.26,"À conserver pour enquêter : dépasse le total final dans 28 % (deaths) et 32 % (kills) des lignes, cause inconnue"
+stats.deaths,garder,etat,0.255,"À conserver pour enquêter : dépasse le total final dans 28 % (deaths) et 32 % (kills) des lignes, cause inconnue"
+stats.assists,garder,etat,0.315,Seule source des assists (pas d'assistants par kill)
+stats.creep_kills,phase2,etat,0.637,"Farm détaillé ; en MVP, farm = gain de net worth moins kills et objectifs (approximation : les sources ne s'additionnent pas exactement, écart médian d'environ 3 %)"
+stats.neutral_kills,phase2,etat,0.323,"Farm détaillé ; en MVP, farm = gain de net worth moins kills et objectifs (approximation : les sources ne s'additionnent pas exactement, écart médian d'environ 3 %)"
+stats.possible_creeps,phase2,etat,0.663,"Farm détaillé ; en MVP, farm = gain de net worth moins kills et objectifs (approximation : les sources ne s'additionnent pas exactement, écart médian d'environ 3 %)"
+stats.creep_damage,phase2,etat,1.34,"Style de jeu (soins, boucliers, dégâts subis…) : à tester par ablation"
+stats.player_damage,phase2,attribution,1.319,"Dégâts aux héros par intervalle : pourrait répartir le crédit des kills, mais trop grossier (instantanés de 3 à 5 min)"
+stats.neutral_damage,phase2,etat,0.916,"Style de jeu (soins, boucliers, dégâts subis…) : à tester par ablation"
+stats.boss_damage,garder,attribution,0.879,Dégâts aux objectifs par joueur et par intervalle : seule façon de créditer une destruction d'objectif
+stats.denies,phase2,etat,0.165,"Farm détaillé ; en MVP, farm = gain de net worth moins kills et objectifs (approximation : les sources ne s'additionnent pas exactement, écart médian d'environ 3 %)"
+stats.player_healing,phase2,etat,1.053,"Style de jeu (soins, boucliers, dégâts subis…) : à tester par ablation"
+stats.ability_points,garder,etat,0.312,Niveau et points de capacité
+stats.self_healing,phase2,etat,1.042,"Style de jeu (soins, boucliers, dégâts subis…) : à tester par ablation"
+stats.player_barriering,phase2,etat,0.404,"Style de jeu (soins, boucliers, dégâts subis…) : à tester par ablation"
+stats.teammate_healing,phase2,etat,0.234,"Style de jeu (soins, boucliers, dégâts subis…) : à tester par ablation"
+stats.teammate_barriering,phase2,etat,0.107,"Style de jeu (soins, boucliers, dégâts subis…) : à tester par ablation"
+stats.self_damage,phase2,etat,0.193,"Style de jeu (soins, boucliers, dégâts subis…) : à tester par ablation"
+stats.bullet_kills,exclure,aucun,0.167,"Décomposition des kills par type, redondante pour l'état de la partie"
+stats.melee_kills,exclure,aucun,0.107,"Décomposition des kills par type, redondante pour l'état de la partie"
+stats.ability_kills,exclure,aucun,0.194,"Décomposition des kills par type, redondante pour l'état de la partie"
+stats.headshot_kills,exclure,aucun,0.079,"Décomposition des kills par type, redondante pour l'état de la partie"
+stats.player_damage_taken,phase2,etat,1.31,"Style de jeu (soins, boucliers, dégâts subis…) : à tester par ablation"
+stats.max_health,phase2,etat,0.992,Puissance de combat à t : premier candidat à tester en plus du net worth
+stats.weapon_power,phase2,etat,0.536,Puissance de combat à t : premier candidat à tester en plus du net worth
+stats.tech_power,phase2,etat,0.665,Puissance de combat à t : premier candidat à tester en plus du net worth
+stats.shots_hit,exclure,aucun,0.95,"Précision au tir : style du joueur, pas état de la partie"
+stats.shots_missed,exclure,aucun,0.975,"Précision au tir : style du joueur, pas état de la partie"
+stats.damage_absorbed,phase2,etat,0.484,"Style de jeu (soins, boucliers, dégâts subis…) : à tester par ablation"
+stats.absorption_provided,phase2,etat,0.484,"Style de jeu (soins, boucliers, dégâts subis…) : à tester par ablation"
+stats.hero_bullets_hit,exclure,aucun,0.856,"Précision au tir : style du joueur, pas état de la partie"
+stats.hero_bullets_hit_crit,exclure,aucun,0.576,"Précision au tir : style du joueur, pas état de la partie"
+stats.heal_prevented,phase2,etat,0.35,"Style de jeu (soins, boucliers, dégâts subis…) : à tester par ablation"
+stats.heal_lost,phase2,etat,0.588,"Style de jeu (soins, boucliers, dégâts subis…) : à tester par ablation"
+stats.damage_mitigated,phase2,etat,1.178,"Style de jeu (soins, boucliers, dégâts subis…) : à tester par ablation"
+stats.level,garder,etat,0.327,Niveau et points de capacité
+stats.gold_source_assists_gold,garder,attribution,0.808,Souls gagnées sur les kills : rattacher au kill le gain visible seulement à l'instantané suivant
+stats.gold_source_team_bonus_gold,phase2,etat,0.654,"Farm détaillé ; en MVP, farm = gain de net worth moins kills et objectifs (approximation : les sources ne s'additionnent pas exactement, écart médian d'environ 3 %)"
+stats.gold_source_breakable_gold,phase2,etat,0.896,"Farm détaillé ; en MVP, farm = gain de net worth moins kills et objectifs (approximation : les sources ne s'additionnent pas exactement, écart médian d'environ 3 %)"
+stats.gold_source_ability_assassinate_gold,exclure,aucun,0.02,"Sources de souls marginales, liées à un objet ou à une capacité précise"
+stats.gold_source_item_trophy_collector_gold,exclure,aucun,0.145,"Sources de souls marginales, liées à un objet ou à une capacité précise"
+stats.gold_source_item_cultist_sacrifice_gold,exclure,aucun,0.061,"Sources de souls marginales, liées à un objet ou à une capacité précise"
+stats.gold_source_item_goose_egg_gold,exclure,aucun,0.03,"Sources de souls marginales, liées à un objet ou à une capacité précise"
+rewards_eligible,exclure,aucun,0.001,"Méta-progression du compte (XP, livres, récompenses, votes), sans effet sur la partie"
+earned_holiday_award_2025,exclure,aucun,0.0,"Méta-progression du compte (XP, livres, récompenses, votes), sans effet sur la partie"
+power_up_buffs.type,phase2,etat,0.358,"Bonus ramassés sur la carte, horodatés : état légitime, à tester"
+power_up_buffs.value,phase2,etat,0.28,"Bonus ramassés sur la carte, horodatés : état légitime, à tester"
+power_up_buffs.is_permanent,phase2,etat,0.098,"Bonus ramassés sur la carte, horodatés : état légitime, à tester"
+mvp_rank,exclure,aucun,0.011,Fuite : classement et récompenses de fin de match
+player_tracked_stats,exclure,aucun,0.0,Toujours vide en Ranked
+accolades.accolade_id,exclure,aucun,1.003,Fuite : classement et récompenses de fin de match
+accolades.accolade_stat_value,exclure,aucun,2.769,Fuite : classement et récompenses de fin de match
+accolades.accolade_threshold_achieved,exclure,aucun,0.242,Fuite : classement et récompenses de fin de match
+won,exclure,aucun,0.008,Redondant avec winning_team + team
+death_details.time_to_kill_s,phase2,etat,1.527,Durée du combat avant la mort
+hero_xp,exclure,aucun,0.0,"Méta-progression du compte (XP, livres, récompenses, votes), sans effet sur la partie"
+hero_equips,exclure,aucun,0.0,Cosmétiques
+created_at,exclure,aucun,0.018,"Horodatage d'ingestion dans le lake, pas du jeu"
+banned_hero_ids,phase2,contexte,0.024,Draft : héros bannis (identiques pour tout le match)
+hero_build_id,exclure,aucun,0.081,"Choix d'avant-match, vide dans 58 % des lignes"
+pregame_hero_id,exclure,aucun,0.009,"Choix d'avant-match, vide dans 58 % des lignes"
+demo_processed,phase2,filtre,0.002,Indique qu'une démo a été traitée (42 % des lignes Ranked) : pour choisir l'échantillon de démos
+ranked_type,exclure,aucun,0.002,Constante dans l'échantillon Ranked
+rank_interval,exclure,aucun,0.002,Constante dans l'échantillon Ranked
+player_match_outcome,controle,controle,0.014,"Fuite : issue par joueur, y compris les pénalités d'abandon"
+player_rank_initial_display_rank,garder,contexte,0.009,"Rang de chaque joueur avant le match (connu avant la partie) ; deux projets existants n'y ont rien gagné, à vérifier ici par ablation"
+player_rank_initial_flat_progress,exclure,aucun,0.018,"Progression de rang : fuite (valeur finale, variation) ou sans effet sur la partie"
+player_rank_final_flat_progress,exclure,aucun,0.018,"Progression de rang : fuite (valeur finale, variation) ou sans effet sur la partie"
+player_rank_desired_progress_change,exclure,aucun,0.005,"Progression de rang : fuite (valeur finale, variation) ou sans effet sur la partie"
+player_rank_initial_calibration_games,exclure,aucun,0.003,"Progression de rang : fuite (valeur finale, variation) ou sans effet sur la partie"
+player_rank_initial_demotion_protection_games,exclure,aucun,0.004,"Progression de rang : fuite (valeur finale, variation) ou sans effet sur la partie"
+player_rank_consumed_demotion_protection,exclure,aucun,0.003,"Progression de rang : fuite (valeur finale, variation) ou sans effet sur la partie"
+player_rank_initial_win_streak,exclure,aucun,0.004,"Progression de rang : fuite (valeur finale, variation) ou sans effet sur la partie"
+hero_xp_rewards.hero_id,exclure,aucun,0.077,"Méta-progression du compte (XP, livres, récompenses, votes), sans effet sur la partie"
+hero_xp_rewards.xp_grant,exclure,aucun,0.034,"Méta-progression du compte (XP, livres, récompenses, votes), sans effet sur la partie"
+hero_xp_rewards.reason,exclure,aucun,0.027,Fuite : XP accordée pour la victoire ou la défaite
+average_badge,garder,contexte,0.003,"Rang moyen du match, identique pour les 12 joueurs (de 15 à 115 dans l'échantillon)"
+corrupted_penalty_seed,exclure,aucun,0.038,Sens inconnu
+power_up_buffs.pickup_times_s,phase2,etat,2.065,"Bonus ramassés sur la carte, horodatés : état légitime, à tester"
+power_up_buffs.pickup_stat_values,phase2,etat,0.688,"Bonus ramassés sur la carte, horodatés : état légitime, à tester"
+hero_release_votes.category,exclure,aucun,0.0,"Méta-progression du compte (XP, livres, récompenses, votes), sans effet sur la partie"
+hero_release_votes.hero_id,exclure,aucun,0.0,"Méta-progression du compte (XP, livres, récompenses, votes), sans effet sur la partie"
+hero_release_votes.vote_count,exclure,aucun,0.0,"Méta-progression du compte (XP, livres, récompenses, votes), sans effet sur la partie"
+custom_user_stats_deltas,phase2,etat,32.926,"Série temporelle légitime (alignée sur les instantanés), mais 33 % du volume à elle seule, surtout de la précision de tir ; une colonne Map se lit en entier : à tester sur échantillon uniquement"

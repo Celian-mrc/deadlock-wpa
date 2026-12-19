@@ -1,0 +1,12 @@
+# Données extraites : volumineuses et contiennent des identifiants Steam (RGPD)
+data/
+
+__pycache__/
+*.pyc
+.venv/
+
+# Modèles entraînés : se régénèrent avec scripts/train_model.py
+models/
+
+# Étude de faisabilité initiale (Claude chat) : gardée en local
+Projet WPA sur Deadlock*.md
