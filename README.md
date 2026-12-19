@@ -141,7 +141,7 @@ Le temps qui passe coûte aux vainqueurs, parce qu'une partie de l'avantage d'un
 - **Le Mid-Boss** : sa mort rapporte +1,3 %, la récupération du Rejuvenator +4,1 %, et +4,9 % quand il est volé par l'équipe qui n'a pas tué le boss.
 - **Un abandon** fait gagner +13,8 % à l'équipe adverse.
 
-Côté joueurs, seuls les actes individuels sont crédités : kills, morts, dégâts sur les structures détruites, abandons. Les soins, les boucliers et les assistances ne figurent pas dans les données, donc les héros de soutien sont sous-évalués. Paige, par exemple, gagne 55 % de ses parties malgré un WPA individuel négatif. Le classement des héros et l'exemple détaillé sont dans le [rapport WPA](docs/rapport-wpa.md).
+Côté joueurs, seuls les actes individuels sont crédités : kills, assistances, morts, dégâts sur les structures détruites, abandons. Les données ne disent pas qui a assisté chaque kill, seulement combien d'assistances chaque joueur gagne entre deux instantanés. Le gain d'un kill est donc partagé entre le tueur et ses assistants probables : un coéquipier qui a gagné A assistances pendant que son équipe faisait K kills compte pour A / K, le tueur pour 1. Les assistants reçoivent ainsi 61 % du gain des kills, et les héros de soutien, comme Paige ou Rem, ne sont plus pénalisés. Compter le tueur et chaque assistant à égalité reste une convention, que les données publiques ne permettent pas encore de valider. Le classement des héros et l'exemple détaillé sont dans le [rapport WPA](docs/rapport-wpa.md).
 
 ## Ce que montrent les contrôles
 
@@ -162,5 +162,5 @@ Les chiffres portent sur 68 846 matchs valides.
 - `team_claimed` ne donne qu'une équipe alors que les 3 cristaux peuvent être partagés. Dans ce cas, il désigne le plus souvent l'équipe majoritaire, mais pas toujours.
 - L'Unstable Rift n'est visible qu'à travers les souls versées aux instantanés : on sait quelle équipe l'a pris, à 3 à 5 minutes près.
 - La force des héros dérive d'un patch à l'autre. Plusieurs patchs, les 26, 29 et 30 novembre, séparent l'entraînement du test. Le modèle est donc à réentraîner régulièrement.
-- **WPA** : sans assistants par kill, le tueur reçoit tout le gain ; l'économie est créditée à l'équipe, pas aux joueurs qui farment ; le WPA mesure une association, pas un effet causal.
+- **WPA** : les assistants de chaque kill sont estimés à l'échelle de l'intervalle entre deux instantanés ; les soins et boucliers qui ne mènent pas à un kill ne sont pas crédités ; l'économie est créditée à l'équipe, pas aux joueurs qui farment ; le WPA mesure une association, pas un effet causal.
 - La comparaison avec les autres projets n'est pas directe : autres données, autres modes de jeu, autre période. Deadlock Power Curves annonce par exemple 72 % de précision à 15 minutes et 82 % à 30 minutes.
