@@ -1,6 +1,6 @@
 # Rapport du modèle de probabilité de victoire
 
-*Généré par `scripts/train_model.py` le 2026-12-19 00:13 UTC. Ne pas modifier à la main : relancer le script.*
+*Généré par `scripts/train_model.py` le 2026-12-19 12:41 UTC. Ne pas modifier à la main : relancer le script.*
 
 ## Données
 
@@ -32,8 +32,9 @@ Un état par minute de jeu, de la minute 1 jusqu'à la fin du match (exclue). Le
 | Constante 0,5 | 0.6931 | 0.2500 | 50.5% | 0.0049 |
 | Régression logistique | 0.5245 | 0.1783 | 72.2% | 0.0122 |
 | LightGBM | 0.5273 | 0.1793 | 71.9% | 0.0080 |
-| Régression logistique calibrée | 0.5240 | 0.1781 | 72.2% | 0.0042 |
+| Régression logistique calibrée | 0.5240 | 0.1781 | 72.2% | 0.0043 |
 | LightGBM calibré | 0.5271 | 0.1793 | 71.9% | 0.0038 |
+| Logistique sans objets, calibrée (WPA) | 0.5252 | 0.1786 | 72.1% | 0.0041 |
 
 Plus bas vaut mieux pour le log loss, le Brier et l'ECE (erreur de calibration). La régression logistique est entraînée sur un état toutes les 3 minutes, avec les interactions avec le temps.
 
@@ -45,10 +46,10 @@ Plus bas vaut mieux pour le log loss, le Brier et l'ECE (erreur de calibration).
 | 5–10 min | 94,068 | 58.9% | 0.6350 | 63.8% | 0.6353 | 63.6% |
 | 10–15 min | 93,843 | 62.9% | 0.5986 | 67.4% | 0.5999 | 67.1% |
 | 15–20 min | 93,299 | 66.1% | 0.5564 | 70.7% | 0.5589 | 70.5% |
-| 20–25 min | 92,105 | 70.2% | 0.4951 | 75.2% | 0.4988 | 75.1% |
+| 20–25 min | 92,105 | 70.2% | 0.4952 | 75.2% | 0.4988 | 75.1% |
 | 25–30 min | 86,130 | 74.6% | 0.4184 | 80.2% | 0.4231 | 79.9% |
 | 30–40 min | 105,465 | 76.1% | 0.3671 | 83.2% | 0.3716 | 82.8% |
-| 40–+ min | 28,475 | 67.8% | 0.4326 | 79.4% | 0.4421 | 78.7% |
+| 40–+ min | 28,475 | 67.8% | 0.4325 | 79.4% | 0.4421 | 78.7% |
 
 ## Précision à minute fixe
 
