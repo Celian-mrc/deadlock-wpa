@@ -306,6 +306,25 @@ def write_report(con, n_states: int, elapsed: float) -> None:
               GROUP BY match_id, t, coalesce(event_id, -1), credit_group)
         GROUP BY 1 ORDER BY 2 DESC""")
 
+    # Où passe le « temps qui passe » : entre deux événements, aucune mort ne survient, donc le nombre
+    # de morts ne peut que baisser (réapparitions) ; s'il reste un mort, son temps restant diminue.
+    drift_split = q("""
+        WITH seg AS (
+            SELECT match_id, t, drift, lag(t, 1, 0) OVER (PARTITION BY match_id ORDER BY t) AS prev_t FROM wpa_steps
+        )
+        SELECT CASE WHEN (b.t0_dead + b.t1_dead) < (a.t0_dead + a.t1_dead) THEN 'Au moins une réapparition'
+                    WHEN (b.t0_rejuv_active + b.t1_rejuv_active) < (a.t0_rejuv_active + a.t1_rejuv_active)
+                         THEN 'Fin des crédits Rejuvenator'
+                    WHEN (a.t0_dead + a.t1_dead) > 0 THEN 'Un joueur est mort, son temps restant diminue'
+                    ELSE 'Personne n''est mort' END,
+               sum(CASE WHEN s.team0_won THEN seg.drift ELSE -seg.drift END) / (SELECT count(*) FROM wpa_scope)
+        FROM seg
+        JOIN wpa_states a ON a.match_id = seg.match_id AND a.t = seg.prev_t
+        JOIN wpa_states b ON b.match_id = seg.match_id AND b.t = seg.t - 1
+        JOIN wpa_scope s ON s.match_id = seg.match_id
+        GROUP BY 1 ORDER BY 2""")
+    end_drift = one("""SELECT sum(CASE WHEN s.team0_won THEN e.drift ELSE -e.drift END) / count(*)
+                       FROM wpa_end e JOIN wpa_scope s USING (match_id)""")[0]
     kill_by_phase = q("""
         SELECT CASE WHEN t < 600 THEN '0–10 min' WHEN t < 1200 THEN '10–20 min' WHEN t < 1800 THEN '20–30 min' ELSE '30 min et +' END,
                avg(gain), count(*)
@@ -401,7 +420,12 @@ def write_report(con, n_states: int, elapsed: float) -> None:
         md_table(["Famille", "WPA net moyen par match"], [[c, pct(v)] for c, v in winners_net]),
         "",
         "Le temps qui passe coûte aux vainqueurs : l'avantage d'un kill est en partie temporaire "
-        "(l'adversaire mort finit par réapparaître), et ce reflux est compté ici plutôt que dans le kill.",
+        "(l'adversaire mort finit par réapparaître), et ce reflux est compté ici plutôt que dans le kill. "
+        "La décomposition le confirme : la dérive se concentre dans les intervalles où un joueur est mort "
+        "ou réapparaît.",
+        "",
+        md_table(["Intervalle entre deux événements", "Dérive moyenne par match (vainqueur)"],
+                 [[k, pct(v)] for k, v in drift_split] + [["Entre le dernier événement et la fin", pct(end_drift)]]),
         "",
         "Détail par type de crédit :",
         "",

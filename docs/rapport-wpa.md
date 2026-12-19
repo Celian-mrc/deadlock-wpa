@@ -1,6 +1,6 @@
 # Rapport WPA (Win Probability Added)
 
-*Généré par `scripts/compute_wpa.py` le 2026-12-19 12:59 UTC. Ne pas modifier à la main : relancer le script.*
+*Généré par `scripts/compute_wpa.py` le 2026-12-19 13:06 UTC. Ne pas modifier à la main : relancer le script.*
 
 ## Méthode
 
@@ -33,7 +33,15 @@ Moyenne par match des WPA de l'équipe gagnante, en solde net par famille d'év�
 | Économie (nouveaux instantanés) | -0.9% |
 | Temps qui passe (réapparitions, horloge) | -14.4% |
 
-Le temps qui passe coûte aux vainqueurs : l'avantage d'un kill est en partie temporaire (l'adversaire mort finit par réapparaître), et ce reflux est compté ici plutôt que dans le kill.
+Le temps qui passe coûte aux vainqueurs : l'avantage d'un kill est en partie temporaire (l'adversaire mort finit par réapparaître), et ce reflux est compté ici plutôt que dans le kill. La décomposition le confirme : la dérive se concentre dans les intervalles où un joueur est mort ou réapparaît.
+
+| Intervalle entre deux événements | Dérive moyenne par match (vainqueur) |
+|---|---|
+| Un joueur est mort, son temps restant diminue | -7.3% |
+| Au moins une réapparition | -6.2% |
+| Fin des crédits Rejuvenator | -0.4% |
+| Personne n'est mort | -0.2% |
+| Entre le dernier événement et la fin | -0.2% |
 
 Détail par type de crédit :
 
@@ -196,4 +204,4 @@ Match 149953651 : la probabilité du vainqueur est descendue à 0.0% après 10 m
 - **La récupération du Rejuvenator est datée par estimation**, et `team_claimed` ne dit pas comment les cristaux ont été partagés (voir docs/mecaniques-du-jeu.md).
 - **Le WPA mesure une association, pas un effet causal** : il dépend du modèle et de sa calibration.
 
-*Calcul : 133 s.*
+*Calcul : 129 s.*

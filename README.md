@@ -132,7 +132,7 @@ Par construction, les WPA d'une équipe totalisent exactement +0,5 pour le vainq
 | Temps qui passe | −14,4 % |
 | Autres (économie, abandons, fin sans Core) | −0,4 % |
 
-Le temps qui passe coûte aux vainqueurs, parce qu'une partie de l'avantage d'un kill s'efface quand la victime réapparaît.
+Le temps qui passe coûte aux vainqueurs, parce qu'une partie de l'avantage d'un kill s'efface quand la victime réapparaît. Les données le confirment : environ 94 % de cette dérive survient pendant qu'un joueur est mort ou réapparaît.
 
 **Ce que vaut un événement** (gain moyen pour l'équipe qui en profite) :
 
