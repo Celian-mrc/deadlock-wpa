@@ -38,6 +38,7 @@ from build_tables import DB_PATH
 from lake import PROJECT_ROOT, utf8_output
 
 MODELS_DIR = PROJECT_ROOT / "models"
+WPA_MODEL_PATH = MODELS_DIR / "wp_wpa.joblib"  # modèle utilisé par compute_wpa.py
 REPORT_PATH = PROJECT_ROOT / "docs" / "rapport-modele.md"
 HEROES_CSV = PROJECT_ROOT / "data" / "reference" / "heroes.csv"
 
@@ -64,14 +65,14 @@ LGB_PARAMS = dict(n_estimators=3000, learning_rate=0.05, num_leaves=31, min_chil
                   subsample=0.8, subsample_freq=1, colsample_bytree=0.8, verbose=-1)
 
 
-def load() -> tuple[pd.DataFrame, pd.DataFrame]:
-    con = duckdb.connect(str(DB_PATH), read_only=True)
+def load(table: str = "states", con=None) -> tuple[pd.DataFrame, pd.DataFrame]:
+    con = con or duckdb.connect(str(DB_PATH), read_only=True)
     # Conversion en DOUBLE : les sommes d'entiers non signés débordent si on les soustrait en pandas.
-    states = con.execute("""
+    states = con.execute(f"""
         SELECT match_id, t, team0_won, start_time::DATE AS day,
                info_age_s::DOUBLE AS info_age_s, average_badge::DOUBLE AS average_badge,
                COLUMNS('^t[01]_')::DOUBLE
-        FROM states
+        FROM {table}
     """).df()
     context = con.execute("SELECT * FROM match_context").df()
     return states, context
@@ -222,12 +223,20 @@ def main() -> None:
             gbm = model
     predict_gbm = lambda Z: gbm.predict_proba(Z[all_columns])[:, 1]  # noqa: E731
 
-    # Régression logistique sur toutes les variables, un état toutes les 3 minutes (mémoire).
+    # Régressions logistiques, sur un état toutes les 3 minutes (mémoire) : une sur toutes les variables,
+    # une sans les objets pour le WPA. Un achat dépense des souls déjà gagnées : il révèle l'économie
+    # mais ne crée pas de valeur, et ne doit pas apparaître comme une action dans le WPA.
     sub = (parts["train"]["t"] % 180 == 0).to_numpy()
     Xlr, ylr = augmented(X["train"][sub].reset_index(drop=True), y["train"][sub])
-    logit = make_pipeline(StandardScaler(), LogisticRegression(C=1.0, max_iter=5000, fit_intercept=False))
-    logit.fit(with_time_interactions(Xlr), ylr)
-    predict_logit = lambda Z: logit.predict_proba(with_time_interactions(Z))[:, 1]  # noqa: E731
+
+    def fit_logit(columns):
+        pipe = make_pipeline(StandardScaler(), LogisticRegression(C=1.0, max_iter=5000, fit_intercept=False))
+        pipe.fit(with_time_interactions(Xlr[columns]), ylr)
+        return pipe, lambda Z: pipe.predict_proba(with_time_interactions(Z[columns]))[:, 1]
+
+    logit, predict_logit = fit_logit(all_columns)
+    wpa_columns = [c for c in all_columns if c not in groups["objets"]]
+    logit_wpa, predict_logit_wpa = fit_logit(wpa_columns)
 
     # Calibration isotonique sur une période à part, symétrisée.
     def fit_calibrator(predict):
@@ -237,6 +246,7 @@ def main() -> None:
 
     iso, calibrate = fit_calibrator(predict_gbm)
     iso_lr, calibrate_lr = fit_calibrator(predict_logit)
+    iso_wpa, calibrate_wpa = fit_calibrator(predict_logit_wpa)
 
     # Évaluation du modèle complet.
     test, yt = parts["test"], y["test"]
@@ -245,6 +255,7 @@ def main() -> None:
              "LightGBM": predict_symmetric(predict_gbm, X["test"])}
     preds["Régression logistique calibrée"] = calibrate_lr(preds["Régression logistique"])
     preds["LightGBM calibré"] = calibrate(preds["LightGBM"])
+    preds["Logistique sans objets, calibrée (WPA)"] = calibrate_wpa(predict_symmetric(predict_logit_wpa, X["test"]))
     nw_gap = (test["t0_net_worth"] - test["t1_net_worth"]).fillna(0).to_numpy()
     rule = np.where(nw_gap > 0, 1.0, np.where(nw_gap < 0, 0.0, 0.5))  # « l'équipe la plus riche gagne »
     rule_hit = np.where(rule == 0.5, 0.5, (rule == yt).astype(float))  # égalité = pile ou face
@@ -281,6 +292,8 @@ def main() -> None:
     gbm.booster_.save_model(str(MODELS_DIR / "wp_lightgbm.txt"))
     joblib.dump(iso, MODELS_DIR / "wp_isotonic.joblib")
     joblib.dump({"pipeline": logit, "isotonic": iso_lr}, MODELS_DIR / "wp_logistic.joblib")
+    joblib.dump({"pipeline": logit_wpa, "isotonic": iso_wpa, "columns": wpa_columns, "heroes": heroes,
+                 "splits": {k: [day_str(d) for d in v] for k, v in splits.items()}}, WPA_MODEL_PATH)
     (MODELS_DIR / "wp_meta.json").write_text(json.dumps({
         "trained_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "features": all_columns, "odd_features": odd_columns(all_columns), "heroes": heroes,
