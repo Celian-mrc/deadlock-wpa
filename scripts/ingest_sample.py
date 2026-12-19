@@ -22,6 +22,17 @@ from lake import (PROJECT_ROOT, SEASON_2_START, file_url, load_manifest, parse_d
 
 RAW_DIR = PROJECT_ROOT / "data" / "raw" / "match_player"
 
+
+def local_name(key: str) -> str:
+    """Nom du fichier local pour une clé du manifest.
+
+    Le nom seul ne suffit pas : des fichiers de partitions différentes portent le même nom
+    (par exemple part-133/…-12.parquet et part-154/…-12.parquet). On préfixe donc la partition.
+    """
+    path = Path(key)
+    return f"{path.parent.name}_{path.stem}.parquet"
+
+
 FILTERS = """
     match_mode = 'Ranked'
     AND game_mode = 'Normal'
@@ -50,7 +61,7 @@ def main() -> None:
     print(f"Manifest version {manifest['version']} ; {len(files)} fichiers ; {len(columns)} colonnes")
 
     for i, f in enumerate(files, 1):
-        target = RAW_DIR / (Path(f["key"]).stem + ".parquet")
+        target = RAW_DIR / local_name(f["key"])
         if target.exists():
             present = {r[0] for r in con.execute(
                 f"DESCRIBE SELECT * FROM read_parquet({sql_string(target.as_posix())})").fetchall()}

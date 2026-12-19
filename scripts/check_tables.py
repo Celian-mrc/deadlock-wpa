@@ -62,12 +62,22 @@ def main() -> None:
     steals = one("SELECT avg((team_killed <> team_claimed)::INT), count(*) FROM mid_boss")
     info("Mid-Boss volé (tueur ≠ bénéficiaire)", f"{steals[0]:.2%} sur {steals[1]:,} Mid-Boss")
 
+    # Morts réelles cumulées à chaque instantané : une somme cumulée sur la frise des morts et des
+    # instantanés (les morts passent avant l'instantané de la même seconde), en un seul passage.
     excess = q("""
-        WITH s AS (
-            SELECT s.match_id, s.player_slot, s.t, s.deaths AS stats_deaths,
-                   (SELECT count(*) FROM deaths d WHERE d.match_id = s.match_id
-                      AND d.victim_slot = s.player_slot AND d.t <= s.t) AS event_deaths
-            FROM snapshots s JOIN matches m USING (match_id) WHERE s.t < m.duration_s
+        WITH ev AS (
+            SELECT match_id, victim_slot AS player_slot, t, 1 AS is_death, NULL AS stats_deaths FROM deaths
+            UNION ALL
+            SELECT match_id, player_slot, t, 0, deaths FROM snapshots
+        ),
+        c AS (
+            SELECT *, sum(is_death) OVER (PARTITION BY match_id, player_slot ORDER BY t, is_death DESC
+                                          ROWS UNBOUNDED PRECEDING) AS event_deaths
+            FROM ev
+        ),
+        s AS (
+            SELECT c.t, c.stats_deaths, c.event_deaths
+            FROM c JOIN matches m USING (match_id) WHERE c.is_death = 0 AND c.t < m.duration_s
         )
         SELECT CASE WHEN t <= 900 THEN '0-15 min' WHEN t <= 1800 THEN '15-30 min' ELSE '30 min +' END AS phase,
                round(avg((stats_deaths > event_deaths)::INT), 4), round(avg(stats_deaths - event_deaths), 3)
@@ -120,18 +130,22 @@ def main() -> None:
                 SELECT * FROM (SELECT * FROM matches WHERE duration_s > {cutoff} + 120) USING SAMPLE 2000 ROWS;
             CREATE OR REPLACE TEMP TABLE tr_queries AS
                 SELECT * FROM query_grid WHERE t <= {cutoff} AND match_id IN (SELECT match_id FROM tr_matches);
-            CREATE OR REPLACE TEMP TABLE tr_deaths AS SELECT * FROM deaths WHERE t <= {cutoff};
+            -- L'état d'un match ne dépend que de ses propres événements : on se limite aux matchs testés.
+            CREATE OR REPLACE TEMP TABLE tr_deaths AS
+                SELECT * FROM deaths WHERE t <= {cutoff} AND match_id IN (SELECT match_id FROM tr_matches);
             CREATE OR REPLACE TEMP TABLE tr_objectives AS
                 SELECT * REPLACE (CASE WHEN destroyed_time_s <= {cutoff} THEN destroyed_time_s END AS destroyed_time_s)
-                FROM objectives;
-            CREATE OR REPLACE TEMP TABLE tr_mid_boss AS SELECT * FROM mid_boss WHERE t <= {cutoff};
+                FROM objectives WHERE match_id IN (SELECT match_id FROM tr_matches);
+            CREATE OR REPLACE TEMP TABLE tr_mid_boss AS
+                SELECT * FROM mid_boss WHERE t <= {cutoff} AND match_id IN (SELECT match_id FROM tr_matches);
             CREATE OR REPLACE TEMP TABLE tr_players AS
                 SELECT * REPLACE (CASE WHEN abandon_time_s <= {cutoff} THEN abandon_time_s END AS abandon_time_s)
-                FROM players;
-            CREATE OR REPLACE TEMP TABLE tr_snapshots AS SELECT * FROM snapshots WHERE t <= {cutoff};
+                FROM players WHERE match_id IN (SELECT match_id FROM tr_matches);
+            CREATE OR REPLACE TEMP TABLE tr_snapshots AS
+                SELECT * FROM snapshots WHERE t <= {cutoff} AND match_id IN (SELECT match_id FROM tr_matches);
             CREATE OR REPLACE TEMP TABLE tr_items AS
                 SELECT * REPLACE (CASE WHEN sold_time_s <= {cutoff} THEN sold_time_s END AS sold_time_s)
-                FROM items WHERE t <= {cutoff};
+                FROM items WHERE t <= {cutoff} AND match_id IN (SELECT match_id FROM tr_matches);
         """)
         build_states(con, "tr_states", queries="tr_queries", deaths="tr_deaths", objectives="tr_objectives",
                      mid_boss="tr_mid_boss", players="tr_players", snapshots="tr_snapshots", matches="tr_matches",

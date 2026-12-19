@@ -19,7 +19,7 @@ Quand le Titan (Patron, phase 1) d'une équipe tombe, ses joueurs déjà morts v
 - s'il reste 30 s ou plus, il est réduit de 20 s ;
 - s'il reste entre 10 et 30 s, il passe à 10 s.
 
-**Vérifié.** 13 188 morts sont suivies d'une nouvelle mort avant la fin du temps affiché. Toutes concernent des joueurs morts au moment où leur propre Titan est tombé. Après recalcul avec cette règle, aucun joueur ne remeurt avant son heure de réapparition. `build_tables.py` applique la règle à l'instant de la chute du Titan.
+**Vérifié** (137 759 matchs). 26 140 morts sont suivies d'une nouvelle mort avant la fin du temps affiché. Toutes concernent des joueurs morts au moment où leur propre Titan est tombé. Après recalcul avec cette règle, aucun joueur ne remeurt avant son heure de réapparition. `build_tables.py` applique la règle à l'instant de la chute du Titan.
 
 ### Mid-Boss et Rejuvenator
 
@@ -40,8 +40,8 @@ Quand le Titan (Patron, phase 1) d'une équipe tombe, ses joueurs déjà morts v
 
 **Vérifié : les morts annulées par un crédit n'apparaissent presque pas dans les données.** Dans les 3 minutes qui suivent la récupération :
 
-- l'équipe porteuse meurt 0,63 fois par minute, contre 1,50 pour l'autre ;
-- les morts de 3 s ou moins représentent 1,45 % de ses morts, contre 0,007 % ailleurs.
+- l'équipe porteuse meurt 0,63 fois par minute, contre 1,51 pour l'autre ;
+- les morts de 3 s ou moins représentent 1,4 % de ses morts, contre 0,008 % ailleurs.
 
 #### À qui reviennent les cristaux ?
 
