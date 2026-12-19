@@ -100,3 +100,20 @@ def test_bilan_par_joueur(wpa):
     total_individual = wpa.execute("SELECT sum(wpa) FROM wpa_credits WHERE player_slot IS NOT NULL").fetchone()[0]
     assert total_players == pytest.approx(total_individual)
     assert not math.isnan(total_players)
+
+
+def test_equipe_invalide_ignoree_sans_casser_la_conservation(con):
+    """Régression : un bonus récupéré par « Spectator » (permis par le format) ne doit être crédité à
+    personne, et la conservation doit tenir."""
+    con.execute("INSERT INTO mid_boss VALUES (1, 1200, 'Team1', 'Spectator', 1208)")
+    con.execute(scope_sql([DAY]))
+    build_states(con, "wpa_states", queries="wpa_queries")
+    con.execute(FAKE_WP)
+    con.execute(ATTRIBUTION_SQL)
+    totals = dict(con.execute("SELECT team, sum(wpa) FROM wpa_credits GROUP BY team").fetchall())
+    assert set(totals) == {"Team0", "Team1"}
+    assert totals["Team0"] == pytest.approx(0.5, abs=1e-9)
+    assert totals["Team1"] == pytest.approx(-0.5, abs=1e-9)
+    assert credits(con, "t = 1208 AND credit = 'Rejuvenator'") == []
+    # La mort du boss, elle, reste créditée à l'équipe qui l'a tué.
+    assert [r[1] for r in credits(con, "t = 1200 AND credit = 'Mid-Boss'")] == ["Team0", "Team1"]
