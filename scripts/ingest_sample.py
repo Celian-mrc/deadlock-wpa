@@ -9,6 +9,9 @@ relancer le script ne fait que compléter l'échantillon.
 
 Usage :
     python scripts/ingest_sample.py --since 2026-11-05 --n-files 8
+
+    # Toutes les parties d'une période (étude des joueurs), dans une base séparée :
+    WPA_DATA_DIR=data/joueurs python scripts/ingest_sample.py --since 2026-12-07 --until 2026-12-16 --all
 """
 
 import argparse
@@ -17,10 +20,10 @@ from pathlib import Path
 
 import duckdb
 
-from lake import (PROJECT_ROOT, SEASON_2_START, file_url, load_manifest, parse_date, pick_files, selected_columns,
+from lake import (SEASON_2_START, data_dir, file_url, load_manifest, parse_date, pick_files, selected_columns,
                   sql_string, utf8_output)
 
-RAW_DIR = PROJECT_ROOT / "data" / "raw" / "match_player"
+RAW_DIR = data_dir() / "raw" / "match_player"
 
 
 def local_name(key: str) -> str:
@@ -32,6 +35,8 @@ def local_name(key: str) -> str:
     path = Path(key)
     return f"{path.parent.name}_{path.stem}.parquet"
 
+
+ATTEMPTS = 3  # lectures réseau tentées par fichier
 
 FILTERS = """
     match_mode = 'Ranked'
@@ -47,11 +52,14 @@ def main() -> None:
     utf8_output()
     parser = argparse.ArgumentParser()
     parser.add_argument("--since", default=SEASON_2_START, help="date de début de la fenêtre (AAAA-MM-JJ)")
+    parser.add_argument("--until", help="date de fin exclue (AAAA-MM-JJ) ; sans elle, la fenêtre est ouverte")
     parser.add_argument("--n-files", type=int, default=8, help="nombre de fichiers source à extraire")
+    parser.add_argument("--all", action="store_true", help="extraire tous les fichiers de la fenêtre")
     args = parser.parse_args()
 
     manifest = load_manifest()
-    files = pick_files(manifest, parse_date(args.since), args.n_files)
+    until = parse_date(args.until) if args.until else None
+    files = pick_files(manifest, parse_date(args.since), None if args.all else args.n_files, until)
     columns = selected_columns()
     projection = ", ".join(f'"{c}"' for c in columns)
     RAW_DIR.mkdir(parents=True, exist_ok=True)
@@ -73,15 +81,23 @@ def main() -> None:
             print(f"[{i}/{len(files)}] colonnes manquantes {missing} : nouvelle extraction de {target.name}")
         tmp = target.with_suffix(".parquet.tmp")
         start = time.monotonic()
-        con.execute(
-            f"""
-            COPY (
-                SELECT {projection}
-                FROM read_parquet({sql_string(file_url(manifest, f))})
-                WHERE {FILTERS}
-            ) TO {sql_string(tmp.as_posix())} (FORMAT parquet, COMPRESSION zstd)
-            """
-        )
+        for attempt in range(1, ATTEMPTS + 1):
+            try:
+                con.execute(
+                    f"""
+                    COPY (
+                        SELECT {projection}
+                        FROM read_parquet({sql_string(file_url(manifest, f))})
+                        WHERE {FILTERS}
+                    ) TO {sql_string(tmp.as_posix())} (FORMAT parquet, COMPRESSION zstd)
+                    """
+                )
+                break
+            except duckdb.IOException as exc:  # coupure réseau : on réessaie, puis on abandonne
+                if attempt == ATTEMPTS:
+                    raise
+                print(f"[{i}/{len(files)}] échec de lecture ({exc.__class__.__name__}), nouvel essai dans {30 * attempt} s")
+                time.sleep(30 * attempt)
         tmp.replace(target)  # écriture atomique : pas de fichier à moitié écrit si on interrompt
         n, m = con.execute(
             f"SELECT count(*), count(DISTINCT match_id) FROM read_parquet({sql_string(target.as_posix())})"

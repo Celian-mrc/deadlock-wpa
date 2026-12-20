@@ -1,6 +1,6 @@
 # Rapport WPA (Win Probability Added)
 
-*Généré par `scripts/compute_wpa.py` le 2026-12-19 14:28 UTC. Ne pas modifier à la main : relancer le script.*
+*Généré par `scripts/compute_wpa.py` le 2026-12-20 00:30 UTC. Ne pas modifier à la main : relancer le script.*
 
 ## Méthode
 
@@ -201,10 +201,10 @@ Match 150314240 : la probabilité du vainqueur est descendue à 0.1% après 10 m
 ## Limites
 
 - **Les assistants de chaque kill sont estimés** : les données ne donnent que le nombre d'assistances par intervalle de 3 à 5 minutes. Le partage est juste en moyenne, pas kill par kill.
-- **Compter le tueur et chaque assistant à égalité est une convention.** Créditer le tueur seul favorise les héros qui achèvent (Haze passe alors en tête) ; le partage favorise les soutiens. Pour départager les deux règles, il faudrait vérifier laquelle prédit le mieux les résultats futurs d'un joueur, mais trop peu de joueurs reviennent dans l'échantillon actuel pour le tester.
+- **Compter le tueur et chaque assistant à égalité est une convention.** Créditer le tueur seul favorise les héros qui achèvent (Haze passe alors en tête) ; le partage favorise les soutiens. L'[étude sur les joueurs](etude-joueurs.md) a testé les deux règles sur 360 192 parties : une fois corrigé du héros, le WPA « tueur seul » prédit mieux les parties suivantes d'un joueur. Le partage reste la règle de ce rapport, parce qu'il crédite les assistances ; il mesure moins bien le niveau.
 - **L'économie est créditée à l'équipe** : le farm n'est pas encore réparti entre les joueurs, ce qui défavorise les rôles qui farment.
 - **Les dégâts aux objectifs** ne sont connus qu'aux instantanés : la part de chaque attaquant est mesurée sur l'intervalle de 3 à 5 minutes qui contient la destruction.
 - **La récupération du Rejuvenator est datée par estimation**, et `team_claimed` ne dit pas comment les cristaux ont été partagés (voir docs/mecaniques-du-jeu.md).
 - **Le WPA mesure une association, pas un effet causal** : il dépend du modèle et de sa calibration.
 
-*Calcul : 270 s.*
+*Calcul : 210 s.*

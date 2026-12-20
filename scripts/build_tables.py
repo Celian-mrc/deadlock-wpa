@@ -10,8 +10,12 @@ les événements d'instant <= t et le dernier instantané de stats d'instant <= 
 dernière valeur connue, sans interpoler. Les colonnes finales (durée, totaux) ne servent jamais de
 variables. scripts/check_tables.py vérifie cette règle en tronquant les données.
 
+Le dossier data/ peut être remplacé par un autre avec la variable d'environnement WPA_DATA_DIR
+(voir lake.data_dir), par exemple pour l'étude des joueurs (player_study.py).
+
 Usage :
     python scripts/build_tables.py --step 60
+    python scripts/build_tables.py --no-grid   # tables silver seulement, sans la grille d'entraînement
 """
 
 import argparse
@@ -19,11 +23,11 @@ import time
 
 import duckdb
 
-from lake import PROJECT_ROOT, sql_string, utf8_output
+from lake import REFERENCE_DIR, data_dir, sql_string, utf8_output
 
-RAW_GLOB = (PROJECT_ROOT / "data" / "raw" / "match_player" / "*.parquet").as_posix()
-DB_PATH = PROJECT_ROOT / "data" / "wpa.duckdb"
-ITEMS_CSV = (PROJECT_ROOT / "data" / "reference" / "items.csv").as_posix()  # voir fetch_reference.py
+RAW_GLOB = (data_dir() / "raw" / "match_player" / "*.parquet").as_posix()
+DB_PATH = data_dir() / "wpa.duckdb"
+ITEMS_CSV = (REFERENCE_DIR / "items.csv").as_posix()  # voir fetch_reference.py
 
 # Catégories de structures, du plus extérieur au plus intérieur. Le Core marque la fin du match.
 OBJECTIVE_CATEGORIES = {
@@ -376,6 +380,8 @@ def main() -> None:
     utf8_output()
     parser = argparse.ArgumentParser()
     parser.add_argument("--step", type=int, default=60, help="pas de la grille d'états, en secondes")
+    parser.add_argument("--no-grid", action="store_true",
+                        help="ne pas construire la grille d'entraînement (states) : le WPA calcule ses propres états")
     args = parser.parse_args()
 
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
@@ -384,6 +390,12 @@ def main() -> None:
     start = time.monotonic()
     con.execute(SILVER_SQL)
     print(f"Silver construit en {time.monotonic() - start:.0f} s")
+
+    tables = ["match_checks", "matches", "players", "snapshots", "deaths", "objectives", "mid_boss", "items"]
+    if args.no_grid:
+        for table in tables:
+            print(f"  {table:13s} {con.execute(f'SELECT count(*) FROM {table}').fetchone()[0]:>12,} lignes")
+        return
 
     # Grille d'entraînement : toutes les `step` secondes, strictement avant la fin du match.
     con.execute(f"""
@@ -395,7 +407,7 @@ def main() -> None:
     build_states(con, "states")
     print(f"States construit en {time.monotonic() - start:.0f} s")
 
-    for table in ["match_checks", "matches", "players", "snapshots", "deaths", "objectives", "mid_boss", "items", "query_grid", "states"]:
+    for table in tables + ["query_grid", "states"]:
         print(f"  {table:13s} {con.execute(f'SELECT count(*) FROM {table}').fetchone()[0]:>12,} lignes")
 
 

@@ -35,12 +35,12 @@ from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 
 from build_tables import DB_PATH
-from lake import PROJECT_ROOT, utf8_output
+from lake import PROJECT_ROOT, REFERENCE_DIR, utf8_output
 
 MODELS_DIR = PROJECT_ROOT / "models"
 WPA_MODEL_PATH = MODELS_DIR / "wp_wpa.joblib"  # modèle utilisé par compute_wpa.py
 REPORT_PATH = PROJECT_ROOT / "docs" / "rapport-modele.md"
-HEROES_CSV = PROJECT_ROOT / "data" / "reference" / "heroes.csv"
+HEROES_CSV = REFERENCE_DIR / "heroes.csv"
 
 # Écarts Team0 - Team1, avec la contrainte de monotonie imposée au gradient boosting
 # (+1 : un écart plus grand ne peut qu'aider Team0, -1 : ne peut que lui nuire, 0 : libre).
@@ -82,7 +82,8 @@ def load(table: str = "states", con=None) -> tuple[pd.DataFrame, pd.DataFrame]:
                COLUMNS('^t[01]_')::DOUBLE
         FROM {table}
     """).df()
-    context = con.execute("SELECT * FROM match_context").df()
+    # Seulement les matchs de la table : le contexte de toute la base est lourd (listes de héros).
+    context = con.execute(f"SELECT * FROM match_context WHERE match_id IN (SELECT match_id FROM {table})").df()
     return states, context
 
 

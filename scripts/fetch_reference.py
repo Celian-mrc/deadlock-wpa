@@ -13,10 +13,10 @@ import csv
 import json
 import urllib.request
 
-from lake import PROJECT_ROOT, utf8_output
+from lake import REFERENCE_DIR, utf8_output
 
 API = "https://api.deadlock-api.com/v1/assets"
-OUT_DIR = PROJECT_ROOT / "data" / "reference"
+OUT_DIR = REFERENCE_DIR
 
 
 def get(path: str):

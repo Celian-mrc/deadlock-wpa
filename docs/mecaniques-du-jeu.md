@@ -1,6 +1,6 @@
 # Mécaniques du jeu utiles au modèle
 
-*Recherches du 19 décembre 2026.*
+*Recherches des 19 et 20 décembre 2026.*
 
 *Sources :*
 
@@ -92,6 +92,33 @@ Les prix et les paliers viennent de l'API d'assets de deadlock-api (`/v1/assets/
 
 **Vérifié.** Toutes les lignes d'achat sont reconnues : 53,5 % d'objets du magasin et 46,5 % d'améliorations de capacités. 37 % des objets sont revendus en cours de partie. La variable `item_value` additionne la valeur des objets possédés à chaque seconde, ce qui en fait une mesure de l'économie qui, contrairement au net worth, ne date jamais.
 
+## Assistances : qui est crédité d'un kill ?
+
+**Proximité ou dégâts.** D'après le wiki [[Souls](https://deadlock.wiki/Souls)], un joueur compte comme assistant d'un kill de héros dans deux cas :
+
+- il a infligé des dégâts à la victime dans les 10 secondes avant sa mort ;
+- **il se trouvait à proximité de la victime quand elle est morte**, même sans rien avoir fait. Le rayon n'est pas donné.
+
+Les assistants partagent la prime du kill avec le tueur, qui reçoit 120 % de plus que chacun d'eux. Un joueur mort peut aussi être crédité, s'il a touché la victime juste avant de mourir.
+
+**Effets sans dégâts.** Les fichiers du jeu ajoutent un troisième cas. Chaque effet (`CCitadelModifierVData`) a une rubrique « Kill & Assist Credit » :
+
+- `m_bCasterCountsAsAssister`, activé par défaut : celui qui a lancé l'effet compte comme assistant ;
+- `m_flLingeringAssistWindow` : quand l'effet expire, une marque invisible reste encore un moment sur la cible. Le jeu précise que c'est « pour donner le crédit d'assistance aux effets qui ne font aucun dégât (ex. le Lasso d'Astro) ».
+
+Ni le wiki ni les fichiers du jeu ne disent si soigner le tueur ou lui donner un bouclier rapporte une assistance.
+
+**Vérifié, à l'instantané près.**
+
+- **1,9 coéquipier sur 5** est crédité d'une assistance par kill, en moyenne sur les 362 098 parties classées du 7 au 16 décembre.
+- **Les assistances vont presque toujours à des joueurs qui se battent.** Le test porte sur 3 893 parties classées du 10/12/2026 et sur 254 121 intervalles entre deux instantanés où un joueur gagne au moins une assistance.
+  - Dans 99,8 % de ces intervalles, le joueur a aussi infligé des dégâts à des héros (2 149 en médiane pour une seule assistance).
+  - Les assistances gagnées sans dégâts, sans soins et sans boucliers sur tout l'intervalle ne font que 0,1 % du total.
+  - Presque toutes suivent des dégâts dans l'intervalle précédent : le joueur a touché la victime juste avant l'instantané, et le kill est tombé juste après.
+- **Ce test ne tranche pas kill par kill.** Un joueur présent dans un combat tire presque toujours sur quelqu'un, mais pas forcément sur la victime. Les vrais assistants de chaque kill figurent dans le journal de combat des démos (`assist_players` dans `CMsgCitadelCombatLogEntry`), pas dans le data lake.
+
+**Conséquence pour le WPA.** Une assistance signale surtout la présence dans le combat. Un joueur proche, ou qui a ralenti la victime une seconde, la reçoit au même titre que celui qui a fait l'essentiel des dégâts. Elle dit donc moins de la contribution d'un joueur qu'un kill. C'est cohérent avec l'[étude sur les joueurs](etude-joueurs.md) : le WPA « tueur seul » mesure mieux le niveau que le partage à égalité.
+
 ## Unstable Rift (« Koth »)
 
 **« Koth » est le nom interne du Rift.** Dans les fichiers du jeu, `Citadel_HUD_KothCompleted` s'affiche « Rift Secured! » et `modifier_koth_trooper_buff` utilise les effets `unstable_rift_trooper`. Le patch du 30/06/2026 a renommé `UrnCapture` en `KothCapture`.
@@ -126,4 +153,5 @@ Les prix et les paliers viennent de l'API d'assets de deadlock-api (`/v1/assets/
 
 - L'instant, l'ordre et l'auteur de chaque cristal cassé, et donc le sens exact de `team_claimed`.
 - Les crédits Rejuvenator détenus et consommés à chaque instant.
+- Les assistants de chaque kill, et ce qui leur vaut l'assistance (dégâts, effet ou simple proximité).
 - Pour le Rift : l'instant d'apparition, la voie, la progression de la capture, les contestations et les Rift Troopers.
