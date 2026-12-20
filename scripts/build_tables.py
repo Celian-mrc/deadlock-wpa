@@ -63,9 +63,11 @@ REJUV_CREDIT_DURATION_S = 180
 SNAPSHOT_FEATURES = ["net_worth", "level", "ability_points", "assists"]
 
 
-SILVER_SQL = f"""
-CREATE OR REPLACE VIEW raw AS SELECT * FROM read_parquet({sql_string(RAW_GLOB)});
+# Les lignes brutes (une par joueur et par match, colonnes du data lake). match_review.py remplace cette vue par une
+# table construite depuis les métadonnées d'une seule partie, puis exécute le même SILVER_SQL.
+RAW_VIEW_SQL = f"CREATE OR REPLACE VIEW raw AS SELECT * FROM read_parquet({sql_string(RAW_GLOB)})"
 
+SILVER_SQL = f"""
 -- Contrôles par match : 12 joueurs distincts, 6 par équipe, un seul vainqueur, une seule durée.
 CREATE OR REPLACE TABLE match_checks AS
 SELECT match_id,
@@ -388,6 +390,7 @@ def main() -> None:
     con = duckdb.connect(str(DB_PATH))
 
     start = time.monotonic()
+    con.execute(RAW_VIEW_SQL)
     con.execute(SILVER_SQL)
     print(f"Silver construit en {time.monotonic() - start:.0f} s")
 

@@ -1,0 +1,382 @@
+"""Revue d'une partie : probabilité de victoire, moments clés d'un joueur, chronologie et minicarte.
+
+Fonctionne pour toute partie dont deadlock-api a les métadonnées, y compris une partie du jour. Le fichier de
+métadonnées (`/v1/matches/{id}/metadata`, environ 1 Mo) contient tout ce que le data lake donne pour la partie,
+plus les trajectoires à la seconde et la matrice de dégâts. Il est converti au format des lignes du data lake,
+puis passe par les mêmes étapes que le reste du projet :
+
+1. tables silver (build_tables.SILVER_SQL, inchangé) ;
+2. WPA (compute_wpa.run_wpa, modèle de models/) ;
+3. partage de chaque kill selon la contribution au combat fatal (kill_contribution.py : dégâts, soins et contrôles
+   reconstitués à la seconde). Un kill sans contribution reconstituée garde la règle du projet ;
+4. une page HTML autonome (templates/review.html) : rien n'est chargé depuis Internet à l'affichage.
+
+La page ne contient aucun identifiant de compte : les joueurs y sont désignés par leur héros.
+
+    python scripts/match_review.py 150000093                # data/reviews/150000093.html
+    python scripts/match_review.py 150000093 --joueur Haze  # joueur sélectionné à l'ouverture
+    python scripts/match_review.py 150000093 --anonyme      # sans numéro de partie ni date
+
+`--compte` sélectionne le joueur par son identifiant de compte, qui ne sort pas de la machine.
+"""
+
+import argparse
+import csv
+import gzip
+import json
+import math
+import time
+import urllib.error
+import urllib.request
+import webbrowser
+from datetime import datetime, timezone
+from pathlib import Path
+
+import duckdb
+import numpy as np
+import pyarrow as pa
+
+from build_tables import SILVER_SQL, build_states
+from compute_wpa import compute_probabilities, load_wpa_model, run_wpa
+from kill_contribution import CONTRIBUTION_SCORE, anchors, indexer, reconstruct_match
+from lake import PROJECT_ROOT, REFERENCE_DIR, data_dir, utf8_output
+from match_metadata import USER_AGENT
+
+API_JSON = "https://api.deadlock-api.com/v1/matches/{}/metadata"
+TEMPLATE_PATH = PROJECT_ROOT / "templates" / "review.html"
+CURVE_STEP_S = 5  # pas de la courbe affichée, en plus des instants de chaque événement
+MAP_SIZE = 1000   # positions ramenées à une grille de 0 à MAP_SIZE
+
+# ECitadelTeamObjective (citadel_gcmessages_common.proto) : numéro -> nom utilisé par le data lake.
+OBJECTIVE_NAMES = {0: "Core", 1: "Tier1Lane1", 2: "Tier1Lane2", 3: "Tier1Lane3", 4: "Tier1Lane4", 5: "Tier2Lane1",
+                   6: "Tier2Lane2", 7: "Tier2Lane3", 8: "Tier2Lane4", 9: "Titan", 10: "TitanShieldGenerator1",
+                   11: "TitanShieldGenerator2", 12: "BarrackBossLane1", 13: "BarrackBossLane2",
+                   14: "BarrackBossLane3", 15: "BarrackBossLane4"}
+STAT_COLUMNS = ["time_stamp_s", "net_worth", "gold_player", "gold_player_orbs", "gold_boss", "gold_boss_orb",
+                "gold_death_loss", "kills", "deaths", "assists", "boss_damage", "ability_points", "level"]
+ASSIST_GOLD_SOURCE = 6  # source des souls gagnées par les assistances (stats.gold_sources)
+RANKED_MODE, NORMAL_GAME = 4, 1  # match_mode et game_mode des parties sur lesquelles le modèle a appris
+STRUCTURE_NAMES = {"tier1": "Guardian", "tier2": "Walker", "barracks": "Base Guardian", "shield_gen": "Shrine",
+                   "titan": "Patron (phase 1)", "core": "Patron"}
+
+
+def review_dir() -> Path:
+    return data_dir() / "reviews"
+
+
+def fetch_metadata(match_id: int) -> dict:
+    """Le `match_info` de la partie, téléchargé une fois puis gardé compressé dans data/reviews/metadata/."""
+    path = review_dir() / "metadata" / f"{match_id}.json.gz"
+    if not path.exists():
+        req = urllib.request.Request(API_JSON.format(match_id), headers={"User-Agent": USER_AGENT})
+        try:
+            with urllib.request.urlopen(req, timeout=180) as resp:
+                data = resp.read()
+        except urllib.error.HTTPError as exc:
+            raise SystemExit(f"Métadonnées de la partie {match_id} indisponibles (HTTP {exc.code}).") from exc
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".tmp")
+        tmp.write_bytes(gzip.compress(data))
+        tmp.replace(path)
+    return json.loads(gzip.decompress(path.read_bytes()))["match_info"]
+
+
+# --- 1. Lignes au format du data lake -------------------------------------------------------------------
+
+def average_badge(ranks: list[int]) -> int:
+    """Rang moyen de la partie, comme le data lake : moyenne des rangs connus sur l'échelle continue
+    palier × 6 + sous-rang, arrondie, puis reconvertie en rang affiché (vérifié sur 41 055 parties)."""
+    scale = [(r // 10) * 6 + r % 10 for r in ranks if r]
+    if not scale:
+        return 0
+    a = math.floor(sum(scale) / len(scale) + 0.5)
+    return ((a - 1) // 6) * 10 + (a - 1) % 6 + 1
+
+
+def _team(value) -> str:
+    return "" if value is None else f"Team{int(value)}"
+
+
+def bronze_table(mi: dict) -> pa.Table:
+    """Une ligne par joueur, avec les colonnes du data lake que lit build_tables.SILVER_SQL."""
+    u32, ints, strs = pa.uint32(), pa.list_(pa.uint32()), pa.list_(pa.string())
+    # Rang absent (pas de player_rank_data) : NULL dans le data lake ; un rang à 0 reste 0.
+    ranks = [(p.get("player_rank_data") or {}).get("initial_display_rank") for p in mi["players"]]
+    objectives, bosses = mi.get("objectives") or [], mi.get("mid_boss") or []
+    match = {
+        "match_id": mi["match_id"], "start_time": datetime.fromtimestamp(mi["start_time"], tz=timezone.utc),
+        "duration_s": mi["duration_s"], "winning_team": _team(mi["winning_team"]),
+        "game_mode_version": mi.get("game_mode_version") or 0, "average_badge": average_badge(ranks),
+        "objectives.destroyed_time_s": [o.get("destroyed_time_s") or 0 for o in objectives],
+        "objectives.team_objective": [OBJECTIVE_NAMES.get(o["team_objective_id"], str(o["team_objective_id"]))
+                                      for o in objectives],
+        "objectives.team": [_team(o.get("team")) for o in objectives],
+        "mid_boss.destroyed_time_s": [b.get("destroyed_time_s") or 0 for b in bosses],
+        "mid_boss.team_killed": [_team(b.get("team_killed")) for b in bosses],
+        "mid_boss.team_claimed": [_team(b.get("team_claimed")) for b in bosses],
+    }
+    rows = []
+    for p, rank in zip(mi["players"], ranks):
+        stats, deaths, items = p.get("stats") or [], p.get("death_details") or [], p.get("items") or []
+        row = dict(match, account_id=p.get("account_id") or 0, player_slot=p["player_slot"], team=_team(p["team"]),
+                   kills=p.get("kills") or 0, deaths=p.get("deaths") or 0, assists=p.get("assists") or 0,
+                   net_worth=p.get("net_worth") or 0, hero_id=p["hero_id"], assigned_lane=p.get("assigned_lane") or 0,
+                   abandon_match_time_s=p.get("abandon_match_time_s") or 0, player_rank_initial_display_rank=rank)
+        row.update({f"death_details.{k}": [d.get(k) or 0 for d in deaths]
+                    for k in ("game_time_s", "killer_player_slot", "death_duration_s")})
+        row.update({f"items.{k}": [i.get(k) or 0 for i in items] for k in ("game_time_s", "item_id", "sold_time_s")})
+        row.update({f"stats.{k}": [s.get(k) or 0 for s in stats] for k in STAT_COLUMNS})
+        row["stats.gold_source_assists_gold"] = [
+            sum((g.get("gold") or 0) for g in s.get("gold_sources") or [] if g.get("source") == ASSIST_GOLD_SOURCE)
+            for s in stats]
+        rows.append(row)
+    scalar = {"match_id": pa.uint64(), "start_time": pa.timestamp("us", tz="UTC"), "winning_team": pa.string(),
+              "team": pa.string(), "hero_id": pa.uint8()}
+    fields = []
+    for name in rows[0]:
+        if name in scalar:
+            fields.append(pa.field(name, scalar[name]))
+        elif name in ("objectives.team_objective", "objectives.team", "mid_boss.team_killed", "mid_boss.team_claimed"):
+            fields.append(pa.field(name, strs))
+        elif isinstance(rows[0][name], list):
+            fields.append(pa.field(name, ints))
+        else:
+            fields.append(pa.field(name, u32))
+    return pa.Table.from_pylist(rows, schema=pa.schema(fields))
+
+
+def silver_from_metadata(mi: dict) -> duckdb.DuckDBPyConnection:
+    """Base en mémoire avec les tables silver de la partie, construites par le SQL du projet."""
+    con = duckdb.connect()
+    con.register("raw_arrow", bronze_table(mi))
+    con.execute("CREATE TABLE raw AS SELECT * FROM raw_arrow")
+    con.unregister("raw_arrow")
+    con.execute(SILVER_SQL)
+    if con.execute("SELECT count(*) FROM matches").fetchone()[0] != 1:
+        raise SystemExit("Partie rejetée par les contrôles : il faut 12 joueurs, 6 par équipe, et un vainqueur.")
+    return con
+
+
+# --- 2. WPA et contributions --------------------------------------------------------------------------
+
+def compute_review_tables(con, mi: dict, model: dict) -> None:
+    """Tables wpa_* (règle du projet), puis review_kill_shares et review_credits (partage selon la contribution),
+    et review_wp : la probabilité de Team0 tous les CURVE_STEP_S et à chaque instant d'événement."""
+    day = con.execute("SELECT start_time::DATE::VARCHAR FROM matches").fetchone()[0]
+    run_wpa(con, model, [day], verbose=False)
+
+    rows = [(b, t, kill["killer"], a, kill["damage"][a], kill["heal"][a], kill["cc"][a], kill["fight_len"])
+            for (b, t), kill in reconstruct_match(mi).items() for a in kill["damage"]]
+    con.execute("""CREATE TABLE contributions (victim_slot INTEGER, t INTEGER, killer_slot INTEGER, mate_slot INTEGER,
+                   damage DOUBLE, heal DOUBLE, cc DOUBLE, fight_len INTEGER)""")
+    if rows:
+        con.executemany("INSERT INTO contributions VALUES (?, ?, ?, ?, ?, ?, ?, ?)", rows)
+    # Table intermédiaire matérialisée, comme dans kill_sharing_study.compare_rules : enchaîner les deux fenêtres
+    # dans une seule requête déclenche une erreur interne de DuckDB 1.5.3 (« invalid unordered_map key »).
+    con.execute("""
+        CREATE TEMP TABLE review_kill_team AS
+        SELECT ev.event_id, ks.player_slot, ks.is_killer, ks.share AS share_partage, c.damage, c.heal, c.cc,
+               coalesce(sum(c.damage) OVER (PARTITION BY ev.event_id) / nullif(c.fight_len, 0), 0) AS dps
+        FROM wpa_event_values ev
+        JOIN wpa_kill_shares ks USING (event_id)
+        LEFT JOIN contributions c ON c.victim_slot = ev.loser_slot AND c.t = ev.t AND c.mate_slot = ks.player_slot
+        WHERE ev.kind = 'kill' AND ev.actor_slot IS NOT NULL""")
+    con.execute(f"""
+        CREATE TABLE review_kill_shares AS
+        WITH sc AS (SELECT *, coalesce({CONTRIBUTION_SCORE}, 0) AS score FROM review_kill_team),
+        sh AS (SELECT *, score / nullif(sum(score) OVER (PARTITION BY event_id), 0) AS share_rule FROM sc)
+        SELECT event_id, player_slot, is_killer, coalesce(share_rule, share_partage) AS share,
+               share_rule IS NOT NULL AS reconstructed, coalesce(damage, 0) AS damage, coalesce(heal, 0) AS heal,
+               coalesce(cc, 0) AS cc
+        FROM sh""")
+    con.execute("""
+        CREATE TABLE review_credits AS
+        SELECT t, event_id, team, player_slot, credit, wpa FROM wpa_credits
+        WHERE player_slot IS NOT NULL AND credit NOT IN ('kill', 'assistance')
+        UNION ALL
+        SELECT ev.t, ev.event_id, ev.gain_team, s.player_slot,
+               CASE WHEN s.is_killer THEN 'kill' ELSE 'participation' END, ev.gain * s.share
+        FROM wpa_event_values ev JOIN review_kill_shares s USING (event_id)
+        WHERE s.share > 0""")
+    # Le partage selon la contribution ne change pas le total de chaque kill, donc ni celui de chaque équipe.
+    gap = con.execute("""
+        SELECT max(abs(a.total - b.total)) FROM
+          (SELECT team, sum(wpa) AS total FROM wpa_credits WHERE credit IN ('kill', 'assistance') GROUP BY 1) a
+        JOIN (SELECT team, sum(wpa) AS total FROM review_credits WHERE credit IN ('kill', 'participation') GROUP BY 1) b
+          USING (team)""").fetchone()[0]
+    if gap is not None and gap > 1e-9:
+        raise SystemExit(f"Partage des kills : total modifié de {gap}.")
+
+    con.execute(f"""
+        CREATE TABLE review_queries AS
+        SELECT DISTINCT match_id, t FROM (
+            SELECT match_id, unnest(generate_series(0, end_t - 1, {CURVE_STEP_S})) AS t FROM wpa_scope
+            UNION ALL SELECT match_id, t FROM wpa_queries)""")
+    build_states(con, "wpa_states", queries="review_queries")
+    wp = compute_probabilities(con, model)
+    con.register("wp_df", wp)
+    con.execute("CREATE TABLE review_wp AS SELECT t::BIGINT AS t, wp FROM wp_df ORDER BY t")
+    con.unregister("wp_df")
+
+
+# --- 3. Données de la page ----------------------------------------------------------------------------
+
+def _names(path: Path, key: str) -> dict[int, dict]:
+    with open(path, encoding="utf-8") as f:
+        return {int(r[key]): r for r in csv.DictReader(f)}
+
+
+def positions(mi: dict, duration: int) -> tuple[dict[int, dict], list[float]]:
+    """Position et santé de chaque joueur à chaque seconde de jeu (trajectoires recalées, voir kill_contribution),
+    sur une grille commune de 0 à MAP_SIZE. Renvoie aussi l'étendue de la carte en unités de jeu."""
+    paths = {q["player_slot"]: q for q in (mi.get("match_paths") or {}).get("paths") or []}
+    res = (mi.get("match_paths") or {}).get("x_resolution") or 16383
+    raw = {}
+    for p in mi["players"]:
+        q = paths.get(p["player_slot"])
+        if not q or not q["health"]:
+            continue
+        idx = indexer(anchors(p, q["health"], duration), len(q["health"]))
+        ii = np.array([idx(t)[0] for t in range(duration)])
+        x = q["x_min"] + np.array(q["x_pos"])[ii] / res * (q["x_max"] - q["x_min"])
+        y = q["y_min"] + np.array(q["y_pos"])[ii] / res * (q["y_max"] - q["y_min"])
+        raw[p["player_slot"]] = (x, y, np.array(q["health"])[ii])
+    if not raw:
+        return {}, []
+    lo = min(min(x.min(), y.min()) for x, y, _ in raw.values())
+    hi = max(max(x.max(), y.max()) for x, y, _ in raw.values())
+    scale = MAP_SIZE / max(hi - lo, 1.0)
+    out = {slot: {"x": np.round((x - lo) * scale).astype(int).tolist(),
+                  "y": np.round((y - lo) * scale).astype(int).tolist(),
+                  "hp": h.astype(int).tolist()} for slot, (x, y, h) in raw.items()}
+    return out, [float(lo), float(hi)]
+
+
+def page_data(con, mi: dict, anonymous: bool) -> dict:
+    heroes = {k: v["name"] for k, v in _names(REFERENCE_DIR / "heroes.csv", "hero_id").items()}
+    items_ref = _names(REFERENCE_DIR / "items.csv", "item_id")
+    scope = con.execute("SELECT team0_won, end_t, core_owner FROM wpa_scope").fetchone()
+    team0_won, end_t, core_owner = bool(scope[0]), int(scope[1]), scope[2]
+    match = con.execute("SELECT match_id, start_time, duration_s, average_badge FROM matches").fetchone()
+    ranks = {k: v["name"] for k, v in _names(REFERENCE_DIR / "ranks.csv", "tier").items()}
+    badge = int(match[3] or 0)
+    rank = f"{ranks.get(badge // 10, badge // 10)} {badge % 10}" if badge else None
+
+    players = []
+    for slot, team, hero_id, kills, deaths, assists, net_worth, abandon in con.execute("""
+            SELECT player_slot, team, hero_id, final_kills, final_deaths, final_assists, final_net_worth, abandon_time_s
+            FROM players ORDER BY team, player_slot""").fetchall():
+        snaps = con.execute("""SELECT t, net_worth, level, assists FROM snapshots WHERE player_slot = ? ORDER BY t""",
+                            [slot]).fetchall()
+        bought = con.execute("""SELECT t, item_id, sold_time_s FROM items
+                                WHERE player_slot = ? AND item_type = 'upgrade' ORDER BY t""", [slot]).fetchall()
+        players.append({
+            "slot": slot, "team": int(team[-1]), "hero": heroes.get(hero_id, f"Héros {hero_id}"),
+            "kills": kills, "deaths": deaths, "assists": assists, "net_worth": net_worth, "abandon_t": abandon,
+            "snapshots": [list(s) for s in snaps],
+            "items": [[t, item_id, sold] for t, item_id, sold in bought]})
+    used = {i[1] for p in players for i in p["items"]}
+    items = {str(i): {"name": items_ref[i]["name"], "tier": int(items_ref[i]["tier"] or 0),
+                      "slot": items_ref[i]["slot"], "cost": int(items_ref[i]["cost"] or 0)}
+             for i in used if i in items_ref}
+
+    deaths = [list(r) for r in con.execute("""
+        SELECT t, victim_slot, killer_slot, death_duration_s FROM deaths ORDER BY t""").fetchall()]
+    objectives = [[t, c, int(o[-1])] for t, c, o in con.execute("""
+        SELECT destroyed_time_s, category, owner_team FROM objectives
+        WHERE destroyed_time_s IS NOT NULL AND owner_team IN ('Team0', 'Team1') ORDER BY 1""").fetchall()]
+    bosses = [[t, claim, int(k[-1]) if k else None, int(c[-1]) if c else None] for t, claim, k, c in con.execute(
+        "SELECT t, claim_t, team_killed, team_claimed FROM mid_boss ORDER BY t").fetchall()]
+
+    events = []
+    for event_id, t, kind, gain_team, actor, loser, category, d0 in con.execute("""
+            SELECT event_id, t, kind, gain_team, actor_slot, loser_slot, category, d0 FROM wpa_event_values
+            ORDER BY t, event_id""").fetchall():
+        events.append({"id": event_id, "t": t, "kind": kind, "team": int(gain_team[-1]) if gain_team else None,
+                       "actor": actor, "loser": loser, "label": STRUCTURE_NAMES.get(category), "d0": d0})
+    end = con.execute("SELECT end_t, delta FROM wpa_end").fetchone()
+    if end:
+        events.append({"id": 0, "t": int(end[0]), "kind": "fin", "team": None if core_owner is None else
+                       1 - int(core_owner[-1]), "actor": None, "loser": None,
+                       "label": "Patron" if core_owner else None, "d0": end[1]})
+
+    contributions = {}
+    for event_id, slot, is_killer, share, reconstructed, damage, heal, cc in con.execute("""
+            SELECT event_id, player_slot, is_killer, share, reconstructed, damage, heal, cc FROM review_kill_shares
+            WHERE share > 0 ORDER BY event_id, share DESC""").fetchall():
+        contributions.setdefault(str(event_id), {"reconstructed": reconstructed, "players": []})["players"].append(
+            [slot, share, round(damage), round(heal), round(cc, 1)])
+    credits = [list(r) for r in con.execute("""
+        SELECT player_slot, t, event_id, credit, wpa FROM review_credits ORDER BY player_slot, t, event_id""").fetchall()]
+    draft = con.execute("SELECT wp FROM wpa_wp WHERE t = 0").fetchone()[0]
+    wp = [[int(t), float(w)] for t, w in con.execute("SELECT t, wp FROM review_wp").fetchall()]
+    wp.append([end_t, 1.0 if team0_won else 0.0])
+    paths, extent = positions(mi, int(match[2]))
+
+    return {
+        "match": {"id": None if anonymous else match[0],
+                  "date": None if anonymous else match[1].astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
+                  "duration": int(match[2]), "end_t": end_t, "team0_won": team0_won, "rank": rank,
+                  "draft_wp": draft},
+        "players": players, "items": items, "deaths": deaths, "objectives": objectives, "bosses": bosses,
+        "events": events, "contributions": contributions, "credits": credits, "wp": wp,
+        "paths": {str(k): v for k, v in paths.items()}, "extent": extent,
+        "generated": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
+    }
+
+
+def write_page(data: dict, out: Path) -> None:
+    payload = json.dumps(data, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
+    html = TEMPLATE_PATH.read_text(encoding="utf-8").replace("/*__REVIEW_DATA__*/null", payload)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(html, encoding="utf-8")
+
+
+def choose_player(con, mi: dict, joueur: str | None, compte: int | None) -> int | None:
+    """Emplacement du joueur à sélectionner à l'ouverture : par compte (resté local), héros ou emplacement."""
+    if compte is not None:
+        slots = [p["player_slot"] for p in mi["players"] if p.get("account_id") == compte]
+        if not slots:
+            raise SystemExit("Ce compte n'a pas joué cette partie.")
+        return slots[0]
+    if joueur is None:
+        return None
+    if joueur.isdigit():
+        return int(joueur)
+    heroes = {v["name"].lower(): k for k, v in _names(REFERENCE_DIR / "heroes.csv", "hero_id").items()}
+    hero_id = heroes.get(joueur.lower())
+    slots = [p["player_slot"] for p in mi["players"] if p["hero_id"] == hero_id]
+    if not slots:
+        raise SystemExit(f"Aucun joueur ne joue {joueur} dans cette partie.")
+    return slots[0]
+
+
+def main() -> None:
+    utf8_output()
+    parser = argparse.ArgumentParser(description="Revue d'une partie de Deadlock (page HTML autonome).")
+    parser.add_argument("match_id", type=int)
+    parser.add_argument("--joueur", help="héros ou emplacement du joueur sélectionné à l'ouverture")
+    parser.add_argument("--compte", type=int, help="identifiant de compte du joueur (non écrit dans la page)")
+    parser.add_argument("--anonyme", action="store_true", help="sans numéro de partie ni date")
+    parser.add_argument("--sortie", type=Path, help="fichier HTML (défaut : data/reviews/<match_id>.html)")
+    parser.add_argument("--ouvrir", action="store_true", help="ouvrir la page dans le navigateur")
+    args = parser.parse_args()
+
+    start = time.monotonic()
+    mi = fetch_metadata(args.match_id)
+    if (mi.get("match_mode"), mi.get("game_mode")) != (RANKED_MODE, NORMAL_GAME):
+        print("Attention : le modèle a appris sur des parties classées en mode Normal ; "
+              f"celle-ci (match_mode {mi.get('match_mode')}, game_mode {mi.get('game_mode')}) sort de ce cadre.")
+    con = silver_from_metadata(mi)
+    compute_review_tables(con, mi, load_wpa_model())
+    data = page_data(con, mi, args.anonyme)
+    data["selected"] = choose_player(con, mi, args.joueur, args.compte)
+    out = args.sortie or review_dir() / f"{args.match_id}.html"
+    write_page(data, out)
+    print(f"Revue : {out} ({time.monotonic() - start:.1f} s)")
+    if args.ouvrir:
+        webbrowser.open(out.resolve().as_uri())
+
+
+if __name__ == "__main__":
+    main()

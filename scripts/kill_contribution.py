@@ -29,6 +29,9 @@ STAT_TYPES = {"damage": 0, "heal": 1, "cc": 6}
 # Poids des contrôles, en secondes équivalentes d'étourdissement (choix de modélisation).
 CC_WEIGHTS = {"Stun": 1.0, "Sleep": 1.0, "Fear": 1.0, "Root": 0.5, "Silence": 0.5, "Disarm": 0.5, "Tether": 0.5,
               "Slow": 0.2}
+# Score d'un coéquipier du tueur dans le partage selon la contribution (expression SQL). dps : dégâts de l'équipe sur
+# la victime par seconde de combat, pour convertir une seconde de contrôle pondérée en dégâts.
+CONTRIBUTION_SCORE = "damage + heal + cc * dps"
 
 
 def anchors(player: dict, health: list[int], duration: int) -> list[tuple[int, int]]:

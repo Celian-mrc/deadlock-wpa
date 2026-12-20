@@ -37,7 +37,7 @@ import matplotlib.pyplot as plt  # noqa: E402
 import matplotlib.ticker  # noqa: E402
 
 from compute_wpa import load_wpa_model, run_wpa  # noqa: E402
-from kill_contribution import RANGE, matrix_windows, reconstruct_match  # noqa: E402
+from kill_contribution import CONTRIBUTION_SCORE, RANGE, matrix_windows, reconstruct_match  # noqa: E402
 from lake import PROJECT_ROOT, REFERENCE_DIR, data_dir, utf8_output  # noqa: E402
 from match_metadata import fetch, load_raw, metadata_dir  # noqa: E402
 from player_study import (AXIS, GRID, INK, INK_2, MATCHES_SQL, PLAYER_MATCH_SQL, SERIES,  # noqa: E402
@@ -63,7 +63,7 @@ RULES = {
 }
 # Score de chaque coéquipier du tueur. dps : dégâts de l'équipe sur la victime par seconde de combat, pour
 # convertir une seconde de contrôle (pondérée, voir kill_contribution.CC_WEIGHTS) en dégâts.
-SCORES = {"wpa_degats": "damage", "wpa_degats_soins": "damage + heal", "wpa_contribution": "damage + heal + cc * dps",
+SCORES = {"wpa_degats": "damage", "wpa_degats_soins": "damage + heal", "wpa_contribution": CONTRIBUTION_SCORE,
           "wpa_contribution_cc2": "damage + heal + 2 * cc * dps"}
 
 
