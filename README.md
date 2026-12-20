@@ -14,6 +14,7 @@ Probabilité de victoire en cours de partie et *Win Probability Added* (WPA) par
 - [x] Mécaniques du jeu intégrées et vérifiées sur les données : [docs/mecaniques-du-jeu.md](docs/mecaniques-du-jeu.md)
 - [x] Modèle de probabilité de victoire enrichi (draft, rang, objets) et étude d'ablation : [docs/rapport-modele.md](docs/rapport-modele.md)
 - [x] WPA par événement, par joueur et par équipe : [docs/rapport-wpa.md](docs/rapport-wpa.md)
+- [x] Le WPA d'un joueur reflète-t-il son niveau ? Étude sur 360 192 parties : [docs/etude-joueurs.md](docs/etude-joueurs.md)
 
 ## Lancer le pipeline
 
@@ -42,7 +43,8 @@ Les tests tournent sur un match fictif construit à la main (`tests/conftest.py`
 - les règles de la table d'états : morts et temps de mort restant, Last Stand, fenêtre du Rejuvenator, valeur des objets possédés, événements depuis le dernier instantané ;
 - l'absence de fuite, en recalculant les états sur des données tronquées ;
 - l'attribution du WPA : conservation à ±0,5, partage entre événements simultanés, partage d'un kill avec les assistants, partage selon les dégâts, Rejuvenator volé, fin de partie ;
-- le nommage des fichiers extraits, qui ne doit pas confondre deux partitions.
+- l'étude sur les joueurs : les trois règles de partage d'un kill, les composantes de variance, et un niveau estimé qui n'utilise que les parties précédentes ;
+- le nommage des fichiers extraits, qui ne doit pas confondre deux partitions, et le choix des fichiers source qui couvrent une période.
 
 `check_tables.py` complète ces tests sur les vraies données.
 
@@ -142,7 +144,50 @@ Le temps qui passe coûte aux vainqueurs, parce qu'une partie de l'avantage d'un
 - **Le Mid-Boss** : sa mort rapporte +1,5 %, la récupération du Rejuvenator +4,1 %, et +5,0 % quand il est volé par l'équipe qui n'a pas tué le boss.
 - **Un abandon** fait gagner +11,9 % à l'équipe adverse.
 
-Côté joueurs, seuls les actes individuels sont crédités : kills, assistances, morts, dégâts sur les structures détruites, abandons. Les données ne disent pas qui a assisté chaque kill, seulement combien d'assistances chaque joueur gagne entre deux instantanés. Le gain d'un kill est donc partagé entre le tueur et ses assistants probables : un coéquipier qui a gagné A assistances pendant que son équipe faisait K kills compte pour A / K, le tueur pour 1. Les assistants reçoivent ainsi 60 % du gain des kills, et les héros de soutien, comme Paige ou Rem, ne sont plus pénalisés. Compter le tueur et chaque assistant à égalité reste une convention, que les données publiques ne permettent pas encore de valider. Le classement des héros et l'exemple détaillé sont dans le [rapport WPA](docs/rapport-wpa.md).
+Côté joueurs, seuls les actes individuels sont crédités : kills, assistances, morts, dégâts sur les structures détruites, abandons. Les données ne disent pas qui a assisté chaque kill, seulement combien d'assistances chaque joueur gagne entre deux instantanés. Le gain d'un kill est donc partagé entre le tueur et ses assistants probables : un coéquipier qui a gagné A assistances pendant que son équipe faisait K kills compte pour A / K, le tueur pour 1. Les assistants reçoivent ainsi 60 % du gain des kills, et les héros de soutien, comme Paige ou Rem, ne sont plus pénalisés. Compter le tueur et chaque assistant à égalité reste une convention : l'étude ci-dessous montre que créditer le tueur seul mesure mieux le niveau d'un joueur. Le classement des héros et l'exemple détaillé sont dans le [rapport WPA](docs/rapport-wpa.md).
+
+## Le WPA d'un joueur reflète-t-il son niveau ?
+
+![Parties nécessaires pour juger un joueur et gain de prédiction du vainqueur, pour six mesures](docs/img/etude-joueurs.png)
+
+Pour répondre, il faut beaucoup de parties par joueur. L'étude porte sur toutes les parties classées du 7 au 15 décembre : 360 192 parties et 425 193 joueurs, dont 63 464 ont au moins 20 parties. Le modèle n'a vu aucune de ces journées à l'entraînement. Chaque mesure est corrigée du héros joué, et deux questions sont posées :
+
+- **Stabilité** : un joueur garde-t-il le même score d'une partie à l'autre ?
+- **Valeur prédictive** : le passé des 12 joueurs aide-t-il à prédire le vainqueur, au-delà de ce que le modèle sait avant la partie (draft et rangs) ? La prédiction porte sur les 198 794 parties du 11 au 15 décembre, avec une validation croisée par jour.
+
+Le WPA est comparé avec trois règles de partage d'un kill (tueur et assistants à égalité, tueur compté double, tueur seul) et avec trois mesures simples :
+
+| Mesure | Parties pour juger un joueur | Gain de prédiction (log loss × 1 000) | Précision avant la partie |
+|---|---|---|---|
+| Aucune (draft et rangs seuls) | — | — | 58,3 % |
+| WPA, tueur et assistants à égalité (règle du projet) | 33 | +10,5 | 60,0 % |
+| WPA, tueur compté double | 31 | +13,4 | 60,4 % |
+| **WPA, tueur seul** | 32 | **+17,7** | **61,1 %** |
+| Kills + assistances − morts | 40 | +16,4 | 60,9 % |
+| Part des souls de l'équipe | 18 | +9,2 | 59,8 % |
+| Victoires | 430 | +2,7 | 58,8 % |
+
+« Parties pour juger un joueur » : nombre de parties pour que la moyenne d'un joueur atteigne une fiabilité de 0,8.
+
+- **Le WPA distingue les joueurs.** Il suffit d'environ 33 parties pour juger un joueur sur son WPA, contre 430 sur ses victoires. Chez les joueurs d'au moins 20 parties, la moyenne sur les parties paires et celle sur les parties impaires sont corrélées à 0,59.
+- **Il aide à prédire les parties suivantes.** Avec le WPA passé des 12 joueurs, la précision avant la partie passe de 58,3 % à 61,1 %. Le modèle connaissait déjà les rangs : le rang ne résume donc pas tout le niveau d'un joueur.
+- **Créditer le tueur seul donne un meilleur indicateur de niveau que le partage à égalité.** Son gain est plus élevé de 7,2 ± 0,4 (écart calculé partie par partie), pour une stabilité comparable. Une explication possible : les assistants de chaque kill ne sont connus qu'à l'intervalle près, et le partage disperse le crédit entre des joueurs qui n'ont pas tous participé.
+- **Kills + assistances − morts fait presque aussi bien** : 1,25 ± 0,6 de moins que le WPA tueur seul. Pour juger un joueur, donner à chaque kill sa valeur selon la situation apporte peu. Le WPA reste utile pour mesurer ce que vaut chaque événement et pour raconter une partie.
+- **La part des souls est la mesure la plus stable, mais pas la plus prédictive.** Elle reflète peut-être le rôle pris dans l'équipe plus que le niveau.
+- **Les morts, seules, ne prédisent presque rien** (+0,9), alors qu'elles sont aussi stables que le WPA total. Les joueurs qui gagnent le plus par leurs kills sont aussi ceux qui perdent le plus en mourant : les deux composantes sont corrélées à −0,40. Mourir souvent va avec un style agressif.
+- **Les victoires ne disent presque rien sur 9 jours**, et les ajouter au WPA n'améliore pas la prédiction.
+
+Le WPA du reste du projet garde le partage à égalité : il sert à créditer chaque action, assistances comprises, pas à classer les joueurs. Le détail est dans le [rapport de l'étude](docs/etude-joueurs.md).
+
+Pour refaire l'étude :
+
+```bash
+WPA_DATA_DIR=data/joueurs python scripts/ingest_sample.py --since 2026-12-07 --until 2026-12-16 --all  # 111 fichiers source, 1,1 Go
+WPA_DATA_DIR=data/joueurs python scripts/build_tables.py --no-grid  # tables silver seulement, sans la table d'états
+WPA_DATA_DIR=data/joueurs python scripts/player_study.py            # docs/etude-joueurs.md et docs/img/etude-joueurs.png
+```
+
+`WPA_DATA_DIR` range ces données dans un dossier à part : l'échantillon principal (`data/`) n'est pas touché. Le WPA est calculé jour par jour avec le modèle de `models/`, chacun dans un processus neuf : environ 6 minutes par jour, et un jour déjà calculé n'est pas refait. La base occupe 7 Go. Le script refuse une période qui commence avant les journées de test du modèle.
 
 ## Ce que montrent les contrôles
 

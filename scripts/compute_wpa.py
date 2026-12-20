@@ -44,6 +44,8 @@ REPORT_PATH = PROJECT_ROOT / "docs" / "rapport-wpa.md"
 
 # Libellés des crédits. Les quatre premiers vont à un joueur, les autres à l'équipe.
 PLAYER_CREDITS = ["kill", "assistance", "mort", "structure détruite", "abandon"]
+# Tables lues par build_states, restreintes aux matchs du périmètre avant le calcul des états.
+SCOPED_TABLES = ["deaths", "objectives", "mid_boss", "players", "snapshots", "matches", "items"]
 TEAM_CREDITS = ["draft", "économie", "temps", "structure perdue", "Mid-Boss", "Rejuvenator",
                 "kill par un PNJ", "abandon adverse", "fin de partie"]
 
@@ -302,7 +304,6 @@ def compute_probabilities(con, model: dict, chunk: int = 4000) -> pd.DataFrame:
         con.execute("CREATE OR REPLACE TEMP TABLE wpa_chunk AS SELECT * FROM wpa_states WHERE match_id IN (SELECT unnest(?))",
                     [match_ids[i:i + chunk]])
         states, context = load("wpa_chunk", con)
-        context = context[context["match_id"].isin(match_ids[i:i + chunk])].reset_index(drop=True)
         unknown = {int(h) for col in ("t0_heroes", "t1_heroes") for lst in context[col] for h in lst} - set(model["heroes"])
         if unknown:
             raise SystemExit(f"Héros inconnus du modèle : {sorted(unknown)}. Relancer train_model.py.")
@@ -554,9 +555,10 @@ def write_report(con, n_states: int, elapsed: float) -> None:
         "- **Les assistants de chaque kill sont estimés** : les données ne donnent que le nombre d'assistances "
         "par intervalle de 3 à 5 minutes. Le partage est juste en moyenne, pas kill par kill.",
         "- **Compter le tueur et chaque assistant à égalité est une convention.** Créditer le tueur seul "
-        "favorise les héros qui achèvent (Haze passe alors en tête) ; le partage favorise les soutiens. Pour "
-        "départager les deux règles, il faudrait vérifier laquelle prédit le mieux les résultats futurs d'un "
-        "joueur, mais trop peu de joueurs reviennent dans l'échantillon actuel pour le tester.",
+        "favorise les héros qui achèvent (Haze passe alors en tête) ; le partage favorise les soutiens. "
+        "L'[étude sur les joueurs](etude-joueurs.md) a testé les deux règles sur 360 192 parties : une fois "
+        "corrigé du héros, le WPA « tueur seul » prédit mieux les parties suivantes d'un joueur. Le partage "
+        "reste la règle de ce rapport, parce qu'il crédite les assistances ; il mesure moins bien le niveau.",
         "- **L'économie est créditée à l'équipe** : le farm n'est pas encore réparti entre les joueurs, ce qui "
         "défavorise les rôles qui farment.",
         "- **Les dégâts aux objectifs** ne sont connus qu'aux instantanés : la part de chaque attaquant est "
@@ -571,33 +573,56 @@ def write_report(con, n_states: int, elapsed: float) -> None:
     REPORT_PATH.write_text("\n".join(report), encoding="utf-8")
 
 
-def main() -> None:
-    utf8_output()
-    start = time.monotonic()
+def load_wpa_model() -> dict:
     if not WPA_MODEL_PATH.exists():
         raise SystemExit(f"Modèle introuvable ({WPA_MODEL_PATH}) : lancer d'abord scripts/train_model.py.")
-    model = joblib.load(WPA_MODEL_PATH)
+    return joblib.load(WPA_MODEL_PATH)
 
-    con = duckdb.connect(str(DB_PATH))
-    con.execute(scope_sql(model["splits"]["test"]))
-    build_states(con, "wpa_states", queries="wpa_queries")
+
+def run_wpa(con, model: dict, days: list[str], verbose: bool = True) -> int:
+    """Calcule les tables wpa_* pour les matchs des journées `days` et vérifie la conservation.
+
+    Renvoie le nombre d'états évalués. Les tables wpa_* sont remplacées à chaque appel.
+    """
+    start = time.monotonic()
+    con.execute(scope_sql(days))
+    # Les états ne dépendent que des lignes de chaque match : on restreint d'abord les tables aux matchs
+    # du périmètre, sans quoi chaque appel parcourt toute la base (13 min par jour sur 9 jours complets).
+    scoped = {}
+    for table in SCOPED_TABLES:
+        con.execute(f"CREATE OR REPLACE TEMP TABLE wpa_in_{table} AS "
+                    f"SELECT * FROM {table} WHERE match_id IN (SELECT match_id FROM wpa_scope)")
+        scoped[table] = f"wpa_in_{table}"
+    build_states(con, "wpa_states", queries="wpa_queries", **scoped)
     n_states = con.execute("SELECT count(*) FROM wpa_states").fetchone()[0]
-    print(f"{n_states:,} états évalués ({time.monotonic() - start:.0f} s)")
+    if verbose:
+        print(f"{n_states:,} états évalués ({time.monotonic() - start:.0f} s)")
 
     wp = compute_probabilities(con, model)
     con.register("wp_df", wp)
     con.execute("CREATE OR REPLACE TABLE wpa_wp AS SELECT match_id, t::BIGINT AS t, wp FROM wp_df")
+    con.unregister("wp_df")
     con.execute(ATTRIBUTION_SQL)
-    print(f"Crédits calculés ({time.monotonic() - start:.0f} s)")
+    if verbose:
+        print(f"Crédits calculés ({time.monotonic() - start:.0f} s)")
 
     max_err = con.execute("""
         SELECT max(abs(total - CASE WHEN (c.team = 'Team0') = s.team0_won THEN 0.5 ELSE -0.5 END))
         FROM (SELECT match_id, team, sum(wpa) AS total FROM wpa_credits GROUP BY ALL) c
         JOIN wpa_scope s USING (match_id)""").fetchone()[0]
     if max_err is None or max_err > 1e-6:
-        raise SystemExit(f"Conservation non respectée : écart maximal {max_err}. Rapport non écrit.")
-    print(f"Conservation vérifiée (écart maximal {max_err:.1e})")
+        raise SystemExit(f"Conservation non respectée : écart maximal {max_err}.")
+    if verbose:
+        print(f"Conservation vérifiée (écart maximal {max_err:.1e})")
+    return n_states
 
+
+def main() -> None:
+    utf8_output()
+    start = time.monotonic()
+    model = load_wpa_model()
+    con = duckdb.connect(str(DB_PATH))
+    n_states = run_wpa(con, model, model["splits"]["test"])
     write_report(con, n_states, time.monotonic() - start)
     print(f"Rapport : {REPORT_PATH.relative_to(PROJECT_ROOT)} ({time.monotonic() - start:.0f} s)")
 
