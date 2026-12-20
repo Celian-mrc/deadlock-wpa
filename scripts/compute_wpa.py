@@ -442,7 +442,9 @@ def write_report(con, n_states: int, elapsed: float) -> None:
         LEFT JOIN players p ON p.match_id = c.match_id AND p.player_slot = c.player_slot
         WHERE c.match_id = {example[0]} AND c.credit NOT IN ('mort', 'structure perdue', 'temps', 'économie', 'draft')
               AND (c.team = 'Team0') = s.team0_won OR (c.match_id = {example[0]} AND c.credit IN ('kill', 'assistance', 'kill par un PNJ', 'structure détruite', 'Mid-Boss', 'Rejuvenator') AND (c.team = 'Team0') <> s.team0_won)
-        GROUP BY ALL ORDER BY abs(sum(c.wpa)) DESC LIMIT 10""")
+        GROUP BY ALL
+        -- Ex aequo départagés (somme arrondie : l'ordre d'addition en parallèle varie au dernier chiffre).
+        ORDER BY round(abs(sum(c.wpa)), 9) DESC, c.t, c.credit, winner_side DESC, p.hero_id NULLS FIRST LIMIT 10""")
     # Probabilité aux instants des instantanés de stats (toujours évaluée : ce sont des événements « économie »).
     curve = q(f"""
         SELECT w.t, CASE WHEN s.team0_won THEN w.wp ELSE 1 - w.wp END FROM wpa_wp w JOIN wpa_scope s USING (match_id)
@@ -553,7 +555,10 @@ def write_report(con, n_states: int, elapsed: float) -> None:
         "## Limites",
         "",
         "- **Les assistants de chaque kill sont estimés** : les données ne donnent que le nombre d'assistances "
-        "par intervalle de 3 à 5 minutes. Le partage est juste en moyenne, pas kill par kill.",
+        "par intervalle de 3 à 5 minutes. Le partage est juste en moyenne, pas kill par kill. Le jeu donne en plus "
+        "une assistance à tout coéquipier proche de la victime, même sans dégâts. Les métadonnées complètes de chaque "
+        "partie permettent de partager le kill selon les dégâts, soins et contrôles réels du combat "
+        "([etude-partage-kills.md](etude-partage-kills.md)), mais elles ne sont pas dans le data lake.",
         "- **Compter le tueur et chaque assistant à égalité est une convention.** Créditer le tueur seul "
         "favorise les héros qui achèvent (Haze passe alors en tête) ; le partage favorise les soutiens. "
         "L'[étude sur les joueurs](etude-joueurs.md) a testé les deux règles sur 360 192 parties : une fois "
