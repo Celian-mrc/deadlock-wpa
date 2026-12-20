@@ -117,6 +117,11 @@ Ni le wiki ni les fichiers du jeu ne disent si soigner le tueur ou lui donner un
   - Presque toutes suivent des dégâts dans l'intervalle précédent : le joueur a touché la victime juste avant l'instantané, et le kill est tombé juste après.
 - **Ce test ne tranche pas kill par kill.** Un joueur présent dans un combat tire presque toujours sur quelqu'un, mais pas forcément sur la victime. Les vrais assistants de chaque kill figurent dans le journal de combat des démos (`assist_players` dans `CMsgCitadelCombatLogEntry`), pas dans le data lake.
 
+**Vérifié sur des démos, kill par kill** (20/12/2026, 3 parties, 595 assistances ; détail dans [etude-partage-kills.md](etude-partage-kills.md)) :
+
+- **23 % des assistances vont à des joueurs qui n'ont pas touché la victime** dans ses 10 dernières secondes.
+- **La règle de proximité se lit dans les positions.** Au moment du kill, les assistants qui n'ont fait aucun dégât sont tous à moins d'environ 2 300 unités de la victime ; les coéquipiers vivants non crédités sont presque tous plus loin, à une ou deux exceptions près par partie. Les exceptions viennent sans doute des effets sans dégâts (marque persistante).
+
 **Conséquence pour le WPA.** Une assistance signale surtout la présence dans le combat. Un joueur proche, ou qui a ralenti la victime une seconde, la reçoit au même titre que celui qui a fait l'essentiel des dégâts. Elle dit donc moins de la contribution d'un joueur qu'un kill. C'est cohérent avec l'[étude sur les joueurs](etude-joueurs.md) : le WPA « tueur seul » mesure mieux le niveau que le partage à égalité.
 
 ## Unstable Rift (« Koth »)
@@ -145,6 +150,7 @@ Ni le wiki ni les fichiers du jeu ne disent si soigner le tueur ou lui donner un
 
 ## Pas encore pris en compte
 
+- **Sauvetages.** Quantum Entanglement (Dynamo, `citadel_ability_void_sphere`) téléporte Dynamo jusqu'à 10 m et, en lancement alternatif, les alliés à moins de 13 m. Les joueurs téléportés reçoivent `modifier_void_sphere`, étiqueté `MODIFIER_STATE_INVULNERABLE` : invulnérables et inciblables pendant 1,4 s. Le wiki ne parle que d'« inciblable ». Un allié soustrait à une mort probable ne produit aucun événement ; [etude-sauvetages.md](etude-sauvetages.md) estime cet apport à partir des démos.
 - **Mécaniques de rattrapage.** L'équipe en retard gagne jusqu'à +28,5 % de souls, et la prime de kill monte jusqu'à +92 % sur un joueur riche [[Souls](https://deadlock.wiki/Souls)]. Un retard en souls pèse donc moins qu'il n'y paraît. C'est probablement pour ça que le modèle s'appuie davantage sur l'écart relatif (`net_worth_share`) que sur l'écart brut.
 - **Souls non sécurisées.** Elles viennent des Haunts et des caisses et peuvent être perdues à la mort. Le net worth instantané en est surestimé.
 - **Patchs.** Les constantes du Mid-Boss, des primes, du rattrapage et du temps de mort ont changé les 26, 29 et 30 novembre 2026. Le jeu d'entraînement (avant le 26 novembre) et le jeu de test (décembre) tombent de part et d'autre de ces patchs.

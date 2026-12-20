@@ -1,0 +1,4 @@
+# Facultatif : extraction des démos (scripts/demo_extract.py), dans un environnement séparé.
+boon-deadlock>=0.21
+polars>=1.0
+zstandard>=0.23

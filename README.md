@@ -15,6 +15,8 @@ Probabilité de victoire en cours de partie et *Win Probability Added* (WPA) par
 - [x] Modèle de probabilité de victoire enrichi (draft, rang, objets) et étude d'ablation : [docs/rapport-modele.md](docs/rapport-modele.md)
 - [x] WPA par événement, par joueur et par équipe : [docs/rapport-wpa.md](docs/rapport-wpa.md)
 - [x] Le WPA d'un joueur reflète-t-il son niveau ? Étude sur 360 192 parties : [docs/etude-joueurs.md](docs/etude-joueurs.md)
+- [x] Partager chaque kill selon la contribution réelle au combat (dégâts, soins, contrôles), reconstituée à la seconde et vérifiée sur des démos : [docs/etude-partage-kills.md](docs/etude-partage-kills.md)
+- [x] Ce que valent les sauvetages de Quantum Entanglement (Dynamo) : [docs/etude-sauvetages.md](docs/etude-sauvetages.md)
 
 ## Lancer le pipeline
 
@@ -44,6 +46,7 @@ Les tests tournent sur un match fictif construit à la main (`tests/conftest.py`
 - l'absence de fuite, en recalculant les états sur des données tronquées ;
 - l'attribution du WPA : conservation à ±0,5, partage entre événements simultanés, partage d'un kill avec les assistants, partage selon les dégâts, Rejuvenator volé, fin de partie ;
 - l'étude sur les joueurs : les trois règles de partage d'un kill, les composantes de variance, et un niveau estimé qui n'utilise que les parties précédentes ;
+- la lecture des métadonnées de Valve (décodage protobuf) et la reconstruction des contributions : matrice par tranche, recalage d'une trajectoire décalée, deux morts dans la même tranche, soins, conversion des contrôles en dégâts ;
 - le nommage des fichiers extraits, qui ne doit pas confondre deux partitions, et le choix des fichiers source qui couvrent une période.
 
 `check_tables.py` complète ces tests sur les vraies données.
@@ -189,6 +192,70 @@ WPA_DATA_DIR=data/joueurs python scripts/player_study.py            # docs/etude
 
 `WPA_DATA_DIR` range ces données dans un dossier à part : l'échantillon principal (`data/`) n'est pas touché. Le WPA est calculé jour par jour avec le modèle de `models/`, chacun dans un processus neuf : environ 6 minutes par jour, et un jour déjà calculé n'est pas refait. La base occupe 7 Go. Le script refuse une période qui commence avant les journées de test du modèle.
 
+## Partager un kill selon la contribution au combat
+
+![WPA moyen par héros avec le partage à égalité et avec le partage selon la contribution](docs/img/etude-partage-kills.png)
+
+Le data lake ne dit pas qui a fait les dégâts d'un kill. Valve publie pourtant, pour chaque partie, un fichier de métadonnées complet (environ 180 Ko) :
+
+- une matrice des dégâts, soins et contrôles de chaque joueur sur chaque autre, cumulée par tranches de 3 minutes ;
+- la trajectoire de chaque joueur à la seconde : position et pourcentage de vie.
+
+`scripts/kill_contribution.py` croise les deux pour reconstituer chaque combat fatal à la seconde. Les dégâts d'un joueur sur la victime pendant une tranche sont répartis sur les secondes où il est à moins de 2 500 unités d'elle pendant qu'elle perd des points de vie. On garde la part qui tombe dans le combat fatal, c'est-à-dire les `time_to_kill_s` + 1 secondes avant la mort. Les soins aux alliés qui combattent près de la victime et les contrôles sur elle sont reconstitués de la même façon. Une seconde d'étourdissement vaut une seconde des dégâts de l'équipe sur la victime ; un ralentissement compte pour 0,2.
+
+**Vérification sur des démos.** Les démos enregistrent chaque coup. Sur 285 kills de 3 parties :
+
+| | Reconstruction à la seconde | Tranche de 3 minutes |
+|---|---|---|
+| Premier contributeur aux dégâts retrouvé | 82 % | 73 % |
+| Écart moyen des parts de dégâts (0 = identiques, 1 = opposées) | 0,13 | 0,23 |
+
+Les dégâts reconstitués représentent 97 % des dégâts réels. Le tueur n'est le premier contributeur aux dégâts que dans 58 % des kills. Les démos confirment aussi la règle des assistances : 22 % vont à des joueurs qui n'ont pas touché la victime dans ses 10 dernières secondes. Ces assistants sont à 1 300 unités d'elle en médiane, alors que 95 % des coéquipiers non crédités sont à plus de 2 900 unités.
+
+**Sept règles de partage comparées** sur 1 987 parties classées du 7 au 15 décembre : toutes celles de 50 joueurs tirés au hasard parmi ceux qui ont au moins 25 parties sur la période, soit 146 186 kills, dont 97 % reconstitués.
+
+| Règle | Part du crédit des kills pour les coéquipiers du tueur | Fiabilité d'une partie (IC 95 %) |
+|---|---|---|
+| Tueur et assistants à égalité (règle du projet) | 61 % | 0,079 (0,053 à 0,105) |
+| Le tueur compte double | 45 % | 0,083 (0,056 à 0,111) |
+| Tueur seul | 0 % | 0,073 (0,045 à 0,100) |
+| Selon les dégâts du combat fatal | 51 % | 0,081 (0,055 à 0,109) |
+| Dégâts + soins | 52 % | 0,084 (0,057 à 0,112) |
+| Dégâts + soins + contrôles | 53 % | 0,084 (0,056 à 0,111) |
+
+- **Sur la stabilité, aucune règle ne se distingue.** L'écart de fiabilité avec la règle du projet, calculé sur les mêmes rééchantillonnages des joueurs, contient 0 pour toutes les règles. Sur un premier échantillon de même taille, le tueur seul et le partage selon les dégâts arrivaient en tête : avec 50 joueurs suivis, ces différences sont du bruit. La valeur prédictive, qui départageait les règles dans l'étude des joueurs, demanderait les métadonnées de presque toutes les parties de la période.
+- **La contribution change surtout le classement des héros.** Les héros qui font eux-mêmes les dégâts gagnent (Haze passe de +6,2 à +11,8 points de probabilité de victoire par partie, Drifter de +2,2 à +6,0). Ceux qui récoltent des assistances par leur présence perdent (Paige de +8,9 à +3,5, Nurse Harrow de +6,4 à +2,8).
+- **Les soins et les contrôles comptent pour les soutiens.** Avec les dégâts seuls, Rem tombe à 0,0 et Nurse Harrow à −4,6 ; les soins les remontent à +6,2 et +2,9. Les contrôles font de même pour Dynamo, de +3,5 à +5,6.
+
+Le WPA principal du projet garde le partage à égalité : la contribution demande un fichier par partie, et elle ne rend pas la mesure plus stable. Elle décrit en revanche mieux qui a fait chaque kill. Le détail est dans le [rapport de l'étude](docs/etude-partage-kills.md).
+
+Pour refaire l'étude, après celle des joueurs :
+
+```bash
+WPA_DATA_DIR=data/joueurs python scripts/kill_sharing_study.py  # métadonnées de 1 987 parties (360 Mo), docs/etude-partage-kills.md
+pip install -r requirements-demos.txt                           # facultatif, pour lire les démos
+WPA_DATA_DIR=data/joueurs python scripts/demo_extract.py <match_id> ...  # extraits de démos (environ 300 Mo par démo, effacée une fois lue)
+WPA_DATA_DIR=data/joueurs python scripts/saves_study.py         # docs/etude-sauvetages.md
+```
+
+Le téléchargement espace les requêtes de 1,5 s et reprend là où il s'est arrêté. Sans extraits de démos, le rapport omet la vérification coup par coup.
+
+## Ce que valent les sauvetages de Dynamo
+
+Quantum Entanglement téléporte Dynamo et, en lancement alternatif, les alliés proches. Pendant 1,4 s, ils sont invulnérables : l'effet appliqué porte l'étiquette `MODIFIER_STATE_INVULNERABLE` dans les fichiers du jeu. Un allié soustrait à une mort probable ne produit aucun événement, donc aucun WPA. `scripts/saves_study.py` estime cet apport en trois temps :
+
+1. **Le risque de mort.** Un modèle estime la probabilité de mourir dans les 10 s selon la santé, sa baisse sur 3 s, les adversaires et alliés proches et la minute de jeu. Il apprend sur les trajectoires des 1 987 parties de l'étude précédente, soit 8,6 millions de situations. Sur des parties tenues à l'écart, son AUC est de 0,946, et il reste bien calibré dans les situations dangereuses.
+2. **Les lancers.** Seules les démos les contiennent. Pour chaque joueur protégé, le modèle donne son risque de mourir sans le sort, d'après son état juste avant le lancer.
+3. **La valeur.** Morts évitées = morts attendues sans le sort − morts réelles dans les 10 s. Chacune vaut le gain moyen d'un kill à ce moment de la partie.
+
+| Joueurs protégés | Cas | Morts attendues sans le sort | Morts réelles | Morts évitées | WPA (points de %) |
+|---|---|---|---|---|---|
+| Alliés emmenés | 38 | 4,0 | 1 | +3,0 | +10,6 |
+| Dynamo lui-même | 39 | 7,9 | 6 | +1,9 | +9,6 |
+| Total | 77 | 12,0 | 7 | +5,0 | +20,2 |
+
+Sur ces 39 lancers de 2 parties, le sort rapporte environ 10 points de probabilité de victoire par partie. C'est du même ordre que tout le WPA individuel moyen d'un Dynamo : +8,5 points par partie avec la règle du projet, +5,6 avec le partage selon la contribution. Ce chiffre illustre la méthode, ce n'est pas une estimation : deux parties, un seul joueur de Dynamo. Le modèle ne voit pas non plus les menaces que Dynamo anticipe, comme une capacité ultime adverse sur le point d'être lancée. Le détail est dans le [rapport](docs/etude-sauvetages.md).
+
 ## Ce que montrent les contrôles
 
 Les chiffres portent sur 137 759 matchs valides.
@@ -208,5 +275,5 @@ Les chiffres portent sur 137 759 matchs valides.
 - `team_claimed` ne donne qu'une équipe alors que les 3 cristaux peuvent être partagés. Dans ce cas, il désigne le plus souvent l'équipe majoritaire, mais pas toujours.
 - L'Unstable Rift n'est visible qu'à travers les souls versées aux instantanés : on sait quelle équipe l'a pris, à 3 à 5 minutes près.
 - La force des héros dérive d'un patch à l'autre. L'entraînement privilégie les parties récentes et inclut des parties d'après les patchs des 26, 29 et 30 novembre, mais le modèle reste à réentraîner régulièrement.
-- **WPA** : les assistants de chaque kill sont estimés à l'échelle de l'intervalle entre deux instantanés ; les soins et boucliers qui ne mènent pas à un kill ne sont pas crédités ; l'économie est créditée à l'équipe, pas aux joueurs qui farment ; le WPA mesure une association, pas un effet causal.
-- La comparaison avec les autres projets n'est pas directe : autres données, autres modes de jeu, autre période. Deadlock Power Curves annonce par exemple 72 % de précision à 15 minutes et 82 % à 30 minutes.
+- **WPA** : les assistants de chaque kill sont estimés à l'échelle de l'intervalle entre deux instantanés (l'étude du partage selon la contribution les reconstitue à la seconde, sur un échantillon) ; les soins et boucliers qui ne mènent pas à un kill ne sont pas crédités, pas plus que les alliés sauvés d'une mort probable ; l'économie est créditée à l'équipe, pas aux joueurs qui farment ; le WPA mesure une association, pas un effet causal.
+- La comparaison avec les autres projets n'est pas directe : autres données, autres modes de jeu, autre période. Deadlock Power Curves annonce par exemple 72 % de précision à 15 minutes et 82 % à 30 minutes. deadlock-api calcule de son côté un [WPA par objet](https://github.com/deadlock-api/deadlock-api/tree/master/workers/wpa-tool) : ce que vaut l'achat d'un objet, et non un événement de la partie.

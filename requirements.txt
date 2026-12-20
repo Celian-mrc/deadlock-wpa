@@ -5,3 +5,4 @@ scikit-learn>=1.9
 lightgbm>=4.6
 joblib>=1.5
 matplotlib>=3.10
+zstandard>=0.23

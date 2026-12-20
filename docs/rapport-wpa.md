@@ -1,6 +1,6 @@
 # Rapport WPA (Win Probability Added)
 
-*Généré par `scripts/compute_wpa.py` le 2026-12-20 00:30 UTC. Ne pas modifier à la main : relancer le script.*
+*Généré par `scripts/compute_wpa.py` le 2026-12-20 14:27 UTC. Ne pas modifier à la main : relancer le script.*
 
 ## Méthode
 
@@ -187,24 +187,24 @@ Match 150314240 : la probabilité du vainqueur est descendue à 0.1% après 10 m
 
 | Instant | Crédit | Détail | Héros | Pour | WPA |
 |---|---|---|---|---|---|
-| 41:44 | Rejuvenator |  | — | perdant | -7.4% |
 | 41:44 | Rejuvenator |  | — | vainqueur | +7.4% |
+| 41:44 | Rejuvenator |  | — | perdant | -7.4% |
 | 21:45 | structure détruite | tier2 | Haze | vainqueur | +5.7% |
 | 25:18 | structure détruite | tier2 | Haze | vainqueur | +5.6% |
 | 20:12 | structure détruite | tier2 | Wraith | perdant | +5.4% |
-| 41:05 | kill |  | Infernus | perdant | +5.0% |
 | 41:05 | assistance |  | Wraith | perdant | +5.0% |
+| 41:05 | kill |  | Infernus | perdant | +5.0% |
 | 19:56 | structure détruite | tier1 | Pocket | vainqueur | +3.8% |
 | 43:31 | kill |  | Ivy | vainqueur | +3.7% |
 | 43:52 | kill |  | Holliday | vainqueur | +3.6% |
 
 ## Limites
 
-- **Les assistants de chaque kill sont estimés** : les données ne donnent que le nombre d'assistances par intervalle de 3 à 5 minutes. Le partage est juste en moyenne, pas kill par kill.
+- **Les assistants de chaque kill sont estimés** : les données ne donnent que le nombre d'assistances par intervalle de 3 à 5 minutes. Le partage est juste en moyenne, pas kill par kill. Le jeu donne en plus une assistance à tout coéquipier proche de la victime, même sans dégâts. Les métadonnées complètes de chaque partie permettent de partager le kill selon les dégâts, soins et contrôles réels du combat ([etude-partage-kills.md](etude-partage-kills.md)), mais elles ne sont pas dans le data lake.
 - **Compter le tueur et chaque assistant à égalité est une convention.** Créditer le tueur seul favorise les héros qui achèvent (Haze passe alors en tête) ; le partage favorise les soutiens. L'[étude sur les joueurs](etude-joueurs.md) a testé les deux règles sur 360 192 parties : une fois corrigé du héros, le WPA « tueur seul » prédit mieux les parties suivantes d'un joueur. Le partage reste la règle de ce rapport, parce qu'il crédite les assistances ; il mesure moins bien le niveau.
 - **L'économie est créditée à l'équipe** : le farm n'est pas encore réparti entre les joueurs, ce qui défavorise les rôles qui farment.
 - **Les dégâts aux objectifs** ne sont connus qu'aux instantanés : la part de chaque attaquant est mesurée sur l'intervalle de 3 à 5 minutes qui contient la destruction.
 - **La récupération du Rejuvenator est datée par estimation**, et `team_claimed` ne dit pas comment les cristaux ont été partagés (voir docs/mecaniques-du-jeu.md).
 - **Le WPA mesure une association, pas un effet causal** : il dépend du modèle et de sa calibration.
 
-*Calcul : 210 s.*
+*Calcul : 197 s.*
