@@ -115,6 +115,12 @@ class Replay:
             return False
         return not any(a <= t < b for a, b in u["down"])
 
+    def ult_down_at(self, s: int, a: float, b: float) -> float | None:
+        """Début de la première recharge de l'ulti entre a et b : c'est un lancer, même quand la démo ne le montre pas
+        comme tel (l'ulti de Grey Talon, un hibou qu'il pilote, n'apparaît pas parmi les lancers)."""
+        u = self.ult.get(s)
+        return min((lo for lo, _ in (u or {}).get("down") or [] if a <= lo <= b), default=None)
+
     def ult_ready_from(self, s: int, a: float, b: float) -> float | None:
         """Instant où l'ulti, en recharge (ou pas encore appris) en a, redevient prêt avant b ; None sinon."""
         u = self.ult.get(s)
@@ -387,13 +393,17 @@ def fight_details(fight: dict, present: set[int], team_of: dict[int, int], repla
         ult_casts = [c for c in replay.casts if c["slot"] == s and c["ult"] and a - 2 <= c["t"] <= b]
         ready = replay.ult_ready(s, a)
         ready_from = replay.ult_ready_from(s, a, b)  # en recharge au début, prêt avant la fin
-        # used : lancé ; held : prêt (au début ou en cours de combat) mais pas lancé ; down : en recharge tout du long.
-        ult = "used" if ult_casts else "held" if ready or ready_from is not None else "down" if ready is False else None
+        # used : lancé (ou entré en recharge) ; held : prêt (au début ou en cours de combat) mais pas lancé ; down : en
+        # recharge tout du long.
+        down_at = replay.ult_down_at(s, a - 2, b)
+        used = bool(ult_casts) or down_at is not None
+        ult = "used" if used else "held" if ready or ready_from is not None else "down" if ready is False else None
         stats[str(s)] = {"dealt": dealt, "taken": taken, "bullets": bullets,
                          "shots": round(fired) if fired is not None else None,
                          "casts": len(casts), "landed": sum(1 for c in casts if c["enemies"]), "ult": ult,
                          "ult_hits": max((len(c["enemies"]) for c in ult_casts), default=None),
-                         "ult_at": int(ult_casts[0]["t"]) if ult_casts else None,
+                         "ult_at": int(ult_casts[0]["t"]) if ult_casts else int(down_at) if down_at is not None else None,
+                         "ult_seen": bool(ult_casts),  # lancer vu (cibles connues), pas seulement sa recharge
                          "ult_ready_from": int(ready_from) if ready_from is not None else None}
     later = [[[int(s), v["ult_ready_from"]] for s, v in stats.items() if v["ult_ready_from"] is not None
               and team_of[int(s)] == k] for k in (0, 1)]
@@ -633,7 +643,7 @@ def demo_objectives(demo: dict | None, hero_slot: dict[int, int]) -> dict:
         return {"rifts": [], "urn": [], "crystals": []}
     rifts = [{"t": int(r["capture"] if r["capture"] is not None else r["expire"] or r["active"]),
               "active": int(r["active"]), "captured": r["capture"] is not None, "team": r["team"],
-              "lane": "jaune" if r["x"] < 0 else "verte"} for r in demo.get("rifts") or []]
+              "lane": "jaune" if r["x"] < 0 else "verte"} for r in demo.get("rifts") or [] if r.get("active") is not None]
     urn = [{"t": int(u["end"] if u["end"] is not None else u["t"]), "pickup": int(u["t"]),
             "slot": hero_slot.get(u["hero"]), "team": u["team"], "delivered": u["delivered"]}
            for u in demo.get("urn") or []]

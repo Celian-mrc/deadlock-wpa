@@ -27,8 +27,6 @@ MIN_FIGHTS = 3            # participation aux combats jugée sur au moins 3 comb
 # Seuils des notes de coach. Ceux des notes sans démo sont réglés par notes_study.py (docs/etude-notes.md) : chaque
 # note se déclenche pour un joueur sur dix environ, sur 23 844 joueurs-parties.
 AIM_GAP = 0.08            # précision à 8 points ou plus de la médiane du héros
-ABILITY_LOW, ABILITY_HIGH = 0.5, 0.75
-ABILITY_MIN_CASTS = 6
 FARM_HIGH, FARM_LOW = 0.20, -0.12  # souls 20 % au-dessus ou 12 % en dessous de la médiane du héros au même rang
 SPIKE_EARLY_S, SPIKE_LATE_S = 300, 300  # premier objet de palier 4 : 5 minutes d'avance ou de retard
 PRESENT_SHARE = 0.8       # présent à au moins 80 % des combats de l'équipe
@@ -38,8 +36,33 @@ LANE_GAP = 2500           # voie gagnée ou perdue : au moins 2 500 souls d'éca
 MULTIKILL_MIN = 3         # triple kill ou plus
 ISOLATED_MIN, ISOLATED_SHARE = 3, 0.4  # au moins 3 morts isolées, et au moins 40 % des morts
 OBJECTIVE_DEATHS_MIN = 3  # au moins 3 morts suivies d'un objectif perdu
-MIN_DEATHS_NOTE = 2       # notes de la démo : morts avec l'ulti prêt, devant sa vague
 MIN_GANKS_NOTE = 2        # ganks gagnés : à partir de 2
+
+# Notes de la démo, réglées sur les parties de l'étude dont la démo a été lue (même rapport). La part attendue des
+# morts avec l'ulti prêt, par héros, vient de ces démos : docs/donnees/ulti-heros.csv.
+ULT_DECISIVE_HITS, ULT_DECISIVE_KILLS = 3, 2  # ulti décisif : 3 héros touchés et 2 de ses cibles tuées ensuite
+TEAMFIGHT_DEATHS = 3      # combat d'équipe : au moins 3 morts
+ULT_HELD_MIN = 2          # ulti prêt dès le début et gardé dans au moins 2 combats d'équipe perdus
+ULT_DEATHS_MIN, ULT_DEATHS_EXCESS = 3, 1.5  # morts avec l'ulti prêt : au moins 3, et 1,5 de plus qu'attendu
+ULT_REF_DEATHS = 30       # part attendue pour le héros tirée d'au moins 30 morts
+OVEREXTENDED_MIN = 2      # morts devant sa vague : à partir de 2
+
+
+def decisive_ults(ults: list[dict]) -> list[dict]:
+    return [h for h in ults if len(h["enemies"]) >= ULT_DECISIVE_HITS and len(h["kills"]) >= ULT_DECISIVE_KILLS]
+
+
+def held_in_lost_teamfights(fights: list[dict], slot: int, team: int) -> list[dict]:
+    """Combats d'équipe perdus où l'ulti du joueur, prêt dès le début, n'a pas servi."""
+    return [f for f in fights if sum(f["deaths"]) >= TEAMFIGHT_DEATHS and f["deaths"][team] > f["deaths"][1 - team]
+            and (f.get("stats") or {}).get(str(slot), {}).get("ult") == "held"
+            and slot in (((f.get("setup") or {}).get("ults_ready")) or [[], []])[team]]
+
+
+def expected_ult_deaths(deaths: int, hero_id: int, ref: dict | None) -> float | None:
+    """Morts avec l'ulti prêt attendues pour ce héros (part de ses morts avec l'ulti prêt dans les démos)."""
+    r = (ref or {}).get(hero_id)
+    return deaths * r["share"] if r and r["deaths"] >= ULT_REF_DEATHS else None
 
 
 def interpolate(snaps: list[tuple], t: float) -> float | None:
@@ -114,6 +137,8 @@ def fronts(demo: dict | None) -> dict[str, list]:
     out = {}
     by = {}
     for sec, lane, team, y, _ in (demo or {}).get("fronts") or []:
+        if sec < 0:
+            continue
         by.setdefault((LANE_NAMES.get(lane), sec), {})[team] = y
     for (name, sec), ys in sorted(by.items(), key=lambda kv: (str(kv[0][0]), kv[0][1])):
         if name is None:
@@ -272,9 +297,11 @@ def ganks(players: list[dict], moments: dict, paths: dict, lanes: list[dict]) ->
 
 
 def player_measures(players: list[dict], moments: dict, econ: dict, attend: dict, lanes10: list[dict],
-                    precision: dict, end_t: int, gank_list: list[dict] | None = None) -> dict[str, dict]:
-    """Mesures brutes derrière les notes de coach qui ne demandent pas la démo, pour chaque joueur (None quand la
-    mesure ne s'applique pas). Mêmes définitions que notes() ; notes_study.py s'en sert pour éprouver les seuils."""
+                    precision: dict, end_t: int, gank_list: list[dict] | None = None,
+                    demo_ref: dict | None = None) -> dict[str, dict]:
+    """Mesures brutes derrière les notes de coach, pour chaque joueur (None quand la mesure ne s'applique pas, ou
+    sans démo pour les notes qui la demandent). Mêmes définitions que notes() ; notes_study.py s'en sert pour
+    éprouver les seuils (quelques mesures gardent la règle d'avant l'étude, pour la comparer)."""
     team_of = {p["slot"]: p["team"] for p in players}
     out = {}
     for p in players:
@@ -294,6 +321,12 @@ def player_measures(players: list[dict], moments: dict, econ: dict, attend: dict
             if s in lane["players"][team] and None not in lane["souls"]:
                 lane_gap = lane["souls"][team] - lane["souls"][1 - team]
         enough = a.get("fights", 0) >= MIN_FIGHTS
+        demo = bool(moments.get("demo"))
+        rates = [x["landed"] / x["casts"] for x in aim.get("abilities") or [] if x["casts"] >= 6]  # règle d'avant
+        ults = [h for h in hl if h["kind"] == "ulti"]
+        held = [f for f in moments.get("fights") or [] if (f.get("stats") or {}).get(key, {}).get("ult") == "held"
+                and f["deaths"][team_of[s]] > f["deaths"][1 - team_of[s]]]  # règle d'avant : tout combat perdu
+        ult_deaths = sum(1 for k in my_deaths if k.get("ult_ready"))
         out[key] = {
             "aim_gap": aim["hit"] / aim["shots"] - ref["median"] if aim.get("shots") and ref else None,
             "multikill": max((h["count"] for h in hl if h["kind"] == "multikill"), default=0),
@@ -314,14 +347,30 @@ def player_measures(players: list[dict], moments: dict, econ: dict, attend: dict
             "away_share": a["away"] / a["fights"] if enough else None,
             "present_share": a["present"] / a["fights"] if enough else None,
             "lane_gap": lane_gap,
+            # Notes de la démo (None sans démo). Règles d'avant l'étude : part des lancers qui touchent (6 lancers),
+            # ulti à 3 héros ou 2 kills, ulti sans cible, ulti gardé dans tout combat perdu.
+            "ability_worst": min(rates) if rates else None,
+            "ability_best": max(rates) if rates else None,
+            "ults": len(ults) if demo else None,
+            "ult_big": sum(1 for h in ults if len(h["enemies"]) >= 3 or len(h["kills"]) >= 2) if demo else None,
+            "ult_decisive": len(decisive_ults(ults)) if demo else None,
+            "ult_wasted": sum(1 for h in ults if not h["enemies"] and not h["allies"]) if demo else None,
+            "ult_held": len(held) if demo else None,
+            "ult_held_teamfights": len(held_in_lost_teamfights(moments.get("fights") or [], s, team_of[s])) if demo else None,
+            "died_with_ult": ult_deaths if demo else None,
+            "ult_deaths_expected": expected_ult_deaths(len(my_deaths), p["hero_id"], (demo_ref or {}).get("ult_deaths")) if demo else None,
+            "overextended": sum(1 for k in my_deaths if k.get("overextended")) if demo else None,
+            "saves": sum(1 for h in hl if h["kind"] == "sauvetage") if moments.get("saves_model") else None,
         }
     return out
 
 
 def notes(players: list[dict], moments: dict, econ: dict, attend: dict, lanes10: list[dict], precision: dict,
-          end_t: int, gank_list: list[dict] | None = None, limit: int | None = 3) -> dict[str, dict]:
+          end_t: int, gank_list: list[dict] | None = None, limit: int | None = 3,
+          demo_ref: dict | None = None) -> dict[str, dict]:
     """Points forts et points à corriger de chaque joueur : [code, valeur de tri, paramètres]. La page les écrit.
-    Au plus `limit` de chaque (3 dans la page ; None : toutes), les plus marqués d'abord."""
+    Au plus `limit` de chaque (3 dans la page ; None : toutes), les plus marqués d'abord. demo_ref : références des
+    démos ({"ult_deaths": héros -> {"share": part de ses morts avec l'ulti prêt, "deaths": morts observées}})."""
     team_of = {p["slot"]: p["team"] for p in players}
     out = {}
     for p in players:
@@ -336,40 +385,34 @@ def notes(players: list[dict], moments: dict, econ: dict, attend: dict, lanes10:
                 good.append(["aim_high", gap, {"accuracy": acc, "median": ref["median"]}])
             elif gap <= -AIM_GAP:
                 bad.append(["aim_low", -gap, {"accuracy": acc, "median": ref["median"]}])
-        abilities = [a for a in aim.get("abilities") or [] if a["casts"] >= ABILITY_MIN_CASTS]
-        worst = min(abilities, key=lambda a: a["landed"] / a["casts"], default=None)
-        best = max(abilities, key=lambda a: a["landed"] / a["casts"], default=None)
-        if worst and worst["landed"] / worst["casts"] < ABILITY_LOW:
-            bad.append(["ability_low", ABILITY_LOW - worst["landed"] / worst["casts"] + 0.05,
-                        {"ability": worst["ability"], "landed": worst["landed"], "casts": worst["casts"]}])
-        elif best and best["landed"] / best["casts"] >= ABILITY_HIGH:
-            good.append(["ability_high", best["landed"] / best["casts"] - ABILITY_HIGH + 0.05,
-                         {"ability": best["ability"], "landed": best["landed"], "casts": best["casts"]}])
+        # Capacités qui touchent peu ou souvent : pas de note. La part des lancers qui touchent ne dit rien du
+        # résultat, même rapportée à la médiane de chaque capacité (docs/etude-notes.md) ; les détails des combats
+        # la montrent, sans jugement.
         hl = [h for h in moments.get("highlights") or [] if h["slot"] == s]
         ults = [h for h in hl if h["kind"] == "ulti"]
-        big = [h for h in ults if len(h["enemies"]) >= 3 or len(h["kills"]) >= 2]
+        big = decisive_ults(ults)
         if big:
             good.append(["ult_impact", 0.1 * len(big) + 0.1, {"count": len(big), "t": big[0]["t"], "ability": big[0]["ability"]}])
-        wasted = [h for h in ults if not h["enemies"] and not h["allies"]]
-        if wasted:
-            bad.append(["ult_wasted", 0.1 * len(wasted) + 0.05, {"count": len(wasted), "t": wasted[0]["t"], "ability": wasted[0]["ability"]}])
+        # Ulti sans cible : pas de note. Il sert souvent à se déplacer ou à fuir, et les équipes de ces joueurs ne
+        # perdent pas plus que prévu (docs/etude-notes.md).
         multi = [h for h in hl if h["kind"] == "multikill"]
         top = max(multi, key=lambda h: h["count"], default=None)
         if top and top["count"] >= MULTIKILL_MIN:
             good.append(["multikill", 0.1 * top["count"], {"count": top["count"], "t": top["t"]}])
-        held = [f for f in moments.get("fights") or [] if (f.get("stats") or {}).get(key, {}).get("ult") == "held"
-                and f["deaths"][team_of[s]] > f["deaths"][1 - team_of[s]]]
-        if held:
+        held = held_in_lost_teamfights(moments.get("fights") or [], s, team_of[s])
+        if len(held) >= ULT_HELD_MIN:
             bad.append(["ult_held", 0.15 * len(held), {"count": len(held), "t": held[0]["start"]}])
         my_deaths = [k for k in moments.get("kills") or [] if k["victim"] == s]
         isolated = [k for k in my_deaths if k.get("ally_distance") is None or k["ally_distance"] > 3000]
         if len(isolated) >= ISOLATED_MIN and len(isolated) >= ISOLATED_SHARE * len(my_deaths):
             bad.append(["isolated_deaths", 0.08 * len(isolated), {"count": len(isolated), "deaths": len(my_deaths), "t": isolated[0]["t"]}])
         ult_deaths = [k for k in my_deaths if k.get("ult_ready")]
-        if len(ult_deaths) >= MIN_DEATHS_NOTE:
-            bad.append(["died_with_ult", 0.08 * len(ult_deaths), {"count": len(ult_deaths), "t": ult_deaths[0]["t"]}])
+        expected = expected_ult_deaths(len(my_deaths), p["hero_id"], (demo_ref or {}).get("ult_deaths"))
+        if expected is not None and len(ult_deaths) >= ULT_DEATHS_MIN and len(ult_deaths) - expected >= ULT_DEATHS_EXCESS:
+            bad.append(["died_with_ult", 0.08 * (len(ult_deaths) - expected),
+                        {"count": len(ult_deaths), "expected": expected, "deaths": len(my_deaths), "t": ult_deaths[0]["t"]}])
         ahead = [k for k in my_deaths if k.get("overextended")]
-        if len(ahead) >= MIN_DEATHS_NOTE:
+        if len(ahead) >= OVEREXTENDED_MIN:
             bad.append(["overextended", 0.08 * len(ahead), {"count": len(ahead), "deaths": len(my_deaths), "t": ahead[0]["t"]}])
         costly = [k for k in my_deaths if k.get("lost_soon")]
         if len(costly) >= OBJECTIVE_DEATHS_MIN:
@@ -428,7 +471,7 @@ def notes(players: list[dict], moments: dict, econ: dict, attend: dict, lanes10:
 def build(players: list[dict], paths: dict, lanes: list[dict], end_t: int, moments: dict, demo: dict | None,
           snapshots: dict[int, list], stats: dict[int, list], deaths: list[tuple], buffs: dict[int, list],
           rift_sites: list, bosses: list[tuple], rank_tier: int, reference: dict, firsts: dict[int, dict],
-          precision: dict) -> dict:
+          precision: dict, demo_ref: dict | None = None) -> dict:
     """Macro et synthèse de la partie, pour la page."""
     team_of = {p["slot"]: p["team"] for p in players}
     lanes10 = lanes_at_10(players, snapshots, moments["kills"], moments["structures"])
@@ -440,5 +483,5 @@ def build(players: list[dict], paths: dict, lanes: list[dict], end_t: int, momen
         "presence": zones, "presence_share": shares, "lanes10": lanes10, "fronts": fronts(demo),
         "neutral": neutral_presence(paths, team_of, moments.get("rifts") or [], rift_sites, bosses),
         "power_ups": power_ups(buffs), "economy": econ, "attendance": attend, "ganks": gank_list,
-        "notes": notes(players, moments, econ, attend, lanes10, precision, end_t, gank_list),
+        "notes": notes(players, moments, econ, attend, lanes10, precision, end_t, gank_list, demo_ref=demo_ref),
     }

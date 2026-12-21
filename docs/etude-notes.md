@@ -1,6 +1,6 @@
 # Les notes de coach mesurent-elles quelque chose ?
 
-*Généré par `scripts/notes_study.py` le 2026-12-21 20:01 UTC. Ne pas modifier à la main : relancer le script.*
+*Généré par `scripts/notes_study.py` le 2026-12-21 22:48 UTC. Ne pas modifier à la main : relancer le script.*
 
 La revue de chacune des 1,987 parties de l'étude du partage des kills est refaite sans démo, avec le code de la page : 23,844 joueurs-parties, dont 61 joueurs réguliers (au moins 20 parties dans l'échantillon). Seuils : ceux de `scripts/review_macro.py` au moment du calcul.
 
@@ -52,4 +52,42 @@ Corrigées du héros. La fiabilité d'une partie est la part de la variance due 
 | Ganks gagnés avant 10 min | 0,0 / 0,0 / 1,0 | 0,071 | 52 | 0,78 [0,65 ; 0,86] |
 | Ganks perdus avant 10 min | 0,0 / 0,0 / 0,0 | 0,059 | 64 | 0,21 [−0,05 ; 0,44] |
 
-*Calcul : 0 min.*
+## Les notes qui demandent la démo
+
+La démo de 60 parties de l'échantillon a été lue : 5 parties de joueurs réguliers tirés au hasard, et tous les autres joueurs de ces parties (720 joueurs-parties). La page a écarté 3 autres démos, vides ou décalées dans le temps (leurs kills ne tombent pas sur les morts des métadonnées). Mêmes colonnes que plus haut, sauf la constance : seuls 25 joueurs reviennent dans plusieurs de ces parties, trop peu pour la mesurer. Avec si peu de parties, les intervalles sont larges : ces seuils sont à revoir avec davantage de démos. L'ulti gardé et les morts sont comptés dans des combats perdus : leur écart au modèle suit en partie le résultat.
+
+| Note | Seuil | Fréquence avant | Fréquence | Écart au modèle, règle d'avant | Écart au modèle, règle d'aujourd'hui |
+|---|---|---|---|---|---|
+| Capacité qui touche peu | retirée | 23,8 % | — | +1,8 [−5,5 ; 8,6] | — |
+| Capacité qui touche souvent | retirée | 62,4 % | — | −0,9 [−3,8 ; 1,8] | — |
+| Ulti décisif | 3 héros touchés et 2 tués ensuite | 54,4 % | 13,1 % | +0,5 [−2,6 ; 3,8] | +24,4 [13,3 ; 35,0] |
+| Ulti dans le vide | retirée | 47,5 % | — | +5,3 [0,2 ; 10,2] | — |
+| Ulti gardé dans un combat perdu | 2 combats d'équipe perdus | 82,9 % | 7,8 % | −4,8 [−6,9 ; −2,5] | −21,1 [−37,6 ; −5,6] |
+| Morts avec l'ulti prêt | 3 morts, 1,5 de plus qu'attendu pour le héros | 41,0 % | 8,9 % | −11,7 [−17,2 ; −6,8] | −16,7 [−28,5 ; −3,9] |
+| Morts devant sa vague | 2 morts | 8,6 % | 8,6 % | −10,8 [−22,7 ; −0,4] | −10,8 [−22,5 ; 1,0] |
+| Sauvetages | 1 sauvetage | 13,6 % | 13,6 % | +3,5 [−5,3 ; 12,1] | +3,5 [−5,6 ; 12,9] |
+
+Ce qui a changé :
+
+- **Ulti décisif** : un ulti qui touche 3 héros *ou* suivi de 2 kills sortait pour 54 % des joueurs, sans lien avec la victoire ; il récompensait surtout les ultis de zone. Il faut désormais 3 héros touchés *et* 2 d'entre eux tués ensuite par l'équipe.
+- **Ulti gardé** : la plupart des « combats » sont un seul kill. La note ne compte plus que les combats d'équipe (au moins 3 morts) perdus, où l'ulti était prêt dès le début, et en demande 2.
+- **Morts avec l'ulti prêt** : certains ultis rechargent vite (celui de Vindicta est prêt à la plupart de ses morts). La note compare au héros : part de ses morts avec l'ulti prêt dans ces démos (`docs/donnees/ulti-heros.csv`, au moins 30 morts), et demande 3 morts et 1,5 de plus qu'attendu.
+- **Morts devant sa vague** et **sauvetages** : inchangés, leur fréquence convient.
+- Notes retirées : capacité qui touche peu, la part des lancers qui touchent ne dit rien du résultat, même rapportée à la médiane de chaque capacité (voir plus bas) ; capacité qui touche souvent, même raison ; ulti dans le vide, un ulti qui ne touche aucun héros sert souvent à se déplacer ou à fuir, et les équipes des joueurs signalés gagnent plutôt plus que prévu.
+
+Capacités : rapportée à la médiane de chaque capacité dans ces démos (au moins 8 lancers en combat, référence d'au moins 5 joueurs-parties, 15 points d'écart), « touche peu » sort pour 14,2 % des joueurs, écart au modèle +7,7 [−1,6 ; 16,7] ; « touche souvent » pour 8,1 %, −9,8 [−21,4 ; 0,7]. Aucune des deux ne va dans le sens de la note, et l'écart de la capacité la moins réussie n'est pas corrélé à la victoire (r = −0,07).
+
+| Mesure | 10e centile / médiane / 90e |
+|---|---|
+| Capacité la moins réussie : écart à la médiane de la capacité | −0,175 / −0,029 / 0,069 |
+| Capacité la mieux réussie : écart à la médiane de la capacité | −0,074 / 0,033 / 0,143 |
+| Ultis lancés | 2,0 / 6,0 / 12,0 |
+| Ultis décisifs | 0,0 / 0,0 / 1,0 |
+| Ultis sans cible | 0,0 / 0,0 / 4,0 |
+| Combats d'équipe perdus avec l'ulti gardé | 0,0 / 0,0 / 1,0 |
+| Morts avec l'ulti prêt | 0,0 / 1,0 / 4,0 |
+| Morts avec l'ulti prêt, au-delà de l'attendu pour le héros | −1,3 / −0,1 / 1,4 |
+| Morts devant sa vague | 0,0 / 0,0 / 1,0 |
+| Sauvetages | 0,0 / 0,0 / 1,0 |
+
+*Calcul : 1 min.*

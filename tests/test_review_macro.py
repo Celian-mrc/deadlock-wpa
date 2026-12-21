@@ -60,6 +60,8 @@ def test_fronts():
     assert out["jaune"] == [0.1, None, 0.5]
     assert out["verte"] == [0.5]
     assert rx.fronts(None) == {}
+    # Relevé avant le début de la partie (horloge de démo décalée) : ignoré.
+    assert rx.fronts({"fronts": demo["fronts"] + [[-1378, 1, 0, -6930, 4]]})["jaune"] == [0.1, None, 0.5]
 
 
 def test_neutral_presence():
@@ -94,37 +96,48 @@ def test_economy_and_attendance():
 
 
 def test_notes():
+    def teamfight(start, ready=True):  # combat d'équipe perdu (3 morts contre 1), ulti gardé
+        return {"start": start, "deaths": [3, 1], "stats": {"1": {"ult": "held"}},
+                "setup": {"ults_ready": [[1] if ready else [], []]}}
+
     moments = {
         "aim": {"1": {"shots": 1000, "hit": 450, "abilities": [{"ability": 5, "ult": False, "casts": 10, "landed": 3, "heroes": 3}]}},
         "highlights": [{"kind": "ulti", "slot": 1, "t": 300, "ability": 9, "enemies": [], "allies": [], "kills": []}],
-        "fights": [{"start": 500, "deaths": [3, 1], "stats": {"1": {"ult": "held"}}}],
+        "fights": [teamfight(500), teamfight(900)],
         "kills": [{"victim": 1, "t": 100, "ally_distance": None, "ult_ready": True},
-                  {"victim": 1, "t": 200, "ally_distance": 1000, "ult_ready": True}],
+                  {"victim": 1, "t": 200, "ally_distance": 1000, "ult_ready": True},
+                  {"victim": 1, "t": 1000, "ally_distance": 1000, "ult_ready": True}],
     }
     econ = {"1": {"farm": {"20": {"souls": 15000, "median": 18000, "q1": 16500, "q3": 19500}}, "first_t4": 1700,
                   "ref_t4": 1400, "lost": 100, "net_worth": 20000, "dead_s": 60}}
     attend = {"1": {"fights": 5, "present": 2, "dead": 0, "away": 3, "missed": [1, 2, 3]}}
     lanes10 = [{"lane": "jaune", "players": [[1, 2], [7, 8]], "souls": [10000, 13000]}]
     pair = PLAYERS[:1] + PLAYERS[6:7]
-    out = rx.notes(pair, moments, econ, attend, lanes10, {"101": {"median": 0.55}}, 1800)
-    # Les trois plus marquées : voie perdue de 3 000 souls (0,6), premier palier 4 en retard de 5 min (0,5),
-    # capacité ratée (0,25). Absent de 3 combats sur 5 : pas de note (docs/etude-notes.md). Farm 17 % sous la
-    # médiane (0,17) : quatrième.
-    assert [n[0] for n in out["1"]["bad"]] == ["lane_lost", "spike_late", "ability_low"] and out["1"]["good"] == []
-    assert "farm_low" in [n[0] for n in rx.notes(pair, moments, econ, attend, lanes10, {}, 1800, limit=None)["1"]["bad"]]
-    # Sans ces trois-là : capacité ratée (3 sur 10), morts avec l'ulti prêt (2), puis à égalité l'ulti dans le vide
-    # et l'ulti gardé (0,15) : le premier détecté passe devant. La précision (10 points sous la médiane) vient après.
+    ref = {"ult_deaths": {101: {"share": 0.2, "deaths": 100}}}  # ce héros meurt avec l'ulti prêt une fois sur cinq
+    out = rx.notes(pair, moments, econ, attend, lanes10, {"101": {"median": 0.55}}, 1800, demo_ref=ref)
+    # Les trois plus marquées : voie perdue de 3 000 souls (0,6), premier palier 4 en retard de 5 min (0,5), ulti
+    # gardé dans 2 combats d'équipe perdus (0,3). Absent de 3 combats sur 5, capacité qui touche 3 fois sur 10, ulti
+    # sans cible : pas de note (docs/etude-notes.md). Farm 17 % sous la médiane (0,17) : plus loin.
+    assert [n[0] for n in out["1"]["bad"]] == ["lane_lost", "spike_late", "ult_held"] and out["1"]["good"] == []
+    assert "farm_low" in [n[0] for n in rx.notes(pair, moments, econ, attend, lanes10, {}, 1800, limit=None,
+                                                  demo_ref=ref)["1"]["bad"]]
+    # Sans ces notes d'économie : ulti gardé, puis 3 morts avec l'ulti prêt pour 0,6 attendue (0,08 × 2,4), puis la
+    # précision à 10 points sous la médiane.
     calm_econ = {"1": {"farm": {}, "lost": 0, "net_worth": 20000, "dead_s": 0}}
-    out = rx.notes(pair, moments, calm_econ, {}, [], {"101": {"median": 0.55}}, 1800)
+    out = rx.notes(pair, moments, calm_econ, {}, [], {"101": {"median": 0.55}}, 1800, demo_ref=ref)
     weights = [(n[0], round(n[1], 3)) for n in out["1"]["bad"]]
-    assert weights == [("ability_low", 0.25), ("died_with_ult", 0.16), ("ult_wasted", 0.15)]
-    # Une seule mort isolée ne suffit pas (seuil : 3), la précision à 10 points sous la médiane si (seuil : 8).
-    moments["aim"]["1"]["abilities"] = []
-    moments["kills"] = moments["kills"][:1]
-    moments["fights"] = []
+    assert weights == [("ult_held", 0.3), ("died_with_ult", 0.192), ("aim_low", 0.1)]
+    assert out["1"]["bad"][1][2]["expected"] == 3 * 0.2
+    # Sans référence pour le héros, pas de note sur les morts avec l'ulti prêt ; un seul combat d'équipe perdu, ou
+    # un ulti revenu de recharge en cours de combat, ne suffit pas pour l'ulti gardé.
+    moments["fights"] = [teamfight(500), teamfight(900, ready=False)]
     out = rx.notes(pair, moments, calm_econ, {}, [], {"101": {"median": 0.55}}, 1800)
-    assert [n[0] for n in out["1"]["bad"]] == ["ult_wasted", "aim_low"]
-
+    assert [n[0] for n in out["1"]["bad"]] == ["aim_low"]
+    # Ulti décisif : 3 héros touchés et 2 d'entre eux tués ensuite ; 3 touchés sans kill ne suffit pas.
+    moments["highlights"] = [{"kind": "ulti", "slot": 1, "t": 300, "ability": 9, "enemies": [7, 8, 9], "allies": [], "kills": []},
+                             {"kind": "ulti", "slot": 1, "t": 600, "ability": 9, "enemies": [7, 8, 9], "allies": [], "kills": [0, 1]}]
+    good = rx.notes(pair, moments, calm_econ, {}, [], {}, 1800)["1"]["good"]
+    assert [(n[0], n[2]["count"], n[2]["t"]) for n in good] == [("ult_impact", 1, 600)]
 
 
 def test_ganks_before_ten_minutes():

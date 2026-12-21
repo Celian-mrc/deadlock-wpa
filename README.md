@@ -19,7 +19,7 @@ Probabilité de victoire en cours de partie et *Win Probability Added* (WPA) par
 - [x] Ce que valent les sauvetages de Quantum Entanglement (Dynamo) : [docs/etude-sauvetages.md](docs/etude-sauvetages.md)
 - [x] Ce que vaut chaque objet du magasin (WPA des objets), par héros et par moment d'achat : [docs/etude-objets.md](docs/etude-objets.md)
 - [x] Revue d'une partie, y compris une partie du jour : page HTML interactive (`scripts/match_review.py`), avec une synthèse de coach, la macro (ligne de front des voies, présence sur la carte, objectifs neutres, ganks, économie), les combats (mise en place, engagement, focus, ultis, conversion), les morts, les sauvetages, les objectifs, la précision au tir et aux capacités
-- [x] Les notes de coach de la revue mesurent-elles quelque chose ? Seuils réglés sur 23 844 joueurs-parties : [docs/etude-notes.md](docs/etude-notes.md)
+- [x] Les notes de coach de la revue mesurent-elles quelque chose ? Seuils réglés sur 23 844 joueurs-parties, et sur 60 démos pour les notes qui en demandent une : [docs/etude-notes.md](docs/etude-notes.md)
 
 ## Lancer le pipeline
 
@@ -356,6 +356,7 @@ WPA_DATA_DIR=data/joueurs python scripts/hero_reference.py  # références de pr
 WPA_DATA_DIR=data/joueurs python scripts/farm_reference.py  # références de farm et d'objets par héros et par rang, 15 s
 WPA_DATA_DIR=data/joueurs python scripts/saves_study.py     # modèle de risque de mort, pour les sauvetages (models/), 1 min
 WPA_DATA_DIR=data/joueurs python scripts/notes_study.py     # seuils des notes de coach (docs/etude-notes.md), 11 min
+WPA_DATA_DIR=data/joueurs python scripts/notes_study.py --demos 70  # + notes de la démo : 70 démos, environ 15 Go, 45 min
 ```
 
 La revue fonctionne pour toute partie que deadlock-api a enregistrée, y compris celles du jour. Le script télécharge le fichier de métadonnées de la partie (environ 1 Mo) et le convertit au format du data lake. Il applique ensuite le même SQL et le même modèle que le reste du projet. Sur 25 parties tirées au hasard, les tables obtenues sont identiques, ligne à ligne, à celles construites depuis le data lake.
@@ -390,7 +391,16 @@ Résultats :
 4. **Les notes mesurées sur toute la partie suivent le résultat.** Temps mort (−26,6 points) ou morts suivies d'un objectif perdu (−38,1) : une équipe qui perd meurt davantage, et l'écart mêle cause et conséquence.
 5. **Deux notes sont retirées.** « Absent des combats d'équipe » : les équipes de ces joueurs gagnent même un peu plus que prévu (+1,7 point), sans doute parce qu'ils poussent une voie pendant ce temps. La page montre toujours les combats joués, sans jugement. « Ganks perdus » : rare (1 %) et sans constance (0,11).
 
-Les 8 notes qui demandent la démo (capacités, ultis, morts devant sa vague, sauvetages) n'ont pas été éprouvées : il faudrait des centaines de démos d'environ 300 Mo. Le lecteur de métadonnées (`scripts/match_metadata.py`) décode désormais tous les champs que lit la revue, ce qui permet de la construire depuis les fichiers déjà téléchargés : sur deux parties, la revue obtenue est identique à celle construite depuis l'API, à un pixel de trajectoire près.
+**Les notes qui demandent la démo.** `notes_study.py --demos 70` lit la démo de 70 parties de l'échantillon (5 parties de 14 joueurs réguliers tirés au hasard). 8 n'avaient plus de démo et 3 démos sont inutilisables (deux vides, une décalée de 23 minutes), soit 60 parties et 720 joueurs-parties. C'est peu : les intervalles sont larges, et trop peu de joueurs reviennent d'une partie à l'autre pour mesurer la constance.
+
+1. **Trois règles changent.** « Ulti décisif » sortait pour 54 % des joueurs, sans lien avec la victoire (+0,5 point) : 3 héros touchés *ou* 2 kills récompensait surtout les ultis de zone. Il faut désormais 3 héros touchés *et* 2 d'entre eux tués ensuite par l'équipe : 13 % des joueurs, dont les équipes gagnent 24 points de plus que prévu. « Ulti gardé dans un combat perdu » sortait pour 83 % des joueurs, la plupart des combats n'étant qu'un kill : la note ne compte plus que les combats d'équipe perdus (3 morts ou plus) où l'ulti était prêt dès le début, et en demande deux (8 %). « Morts avec l'ulti prêt » visait surtout Vindicta, dont l'ulti est prêt à 82 % de ses morts : la note compare désormais à la part habituelle du héros (`docs/donnees/ulti-heros.csv`) et sort pour 9 % des joueurs.
+2. **Trois notes sont retirées.** La part des lancers qui touchent ne dit rien du résultat, même rapportée à la médiane de chaque capacité : « capacité qui touche peu » et « capacité qui touche souvent » vont plutôt à l'inverse de ce qu'elles annoncent. Un ulti qui ne touche aucun héros sert souvent à se déplacer ou à fuir, et les équipes de ces joueurs gagnent plutôt plus que prévu (+5,3 points). Le détail des combats montre toujours ces chiffres, sans jugement.
+3. **Morts devant sa vague et sauvetages restent tels quels** : 9 % et 14 % des joueurs.
+4. **L'étude a révélé deux défauts de la revue.** Une démo vide ou décalée dans le temps faisait planter la page ; la revue l'ignore désormais et le dit (ses kills doivent tomber sur les morts des métadonnées). L'ulti de Grey Talon, un hibou qu'il pilote, n'apparaît pas parmi les lancers de la démo : la page le croyait gardé dans tous les combats. Une recharge qui commence pendant le combat compte maintenant comme un lancer.
+
+Le téléchargement des démos reprend là où la connexion a coupé : avec quatre téléchargements simultanés, les coupures étaient fréquentes et silencieuses, et la démo tronquée devenait illisible.
+
+Le lecteur de métadonnées (`scripts/match_metadata.py`) décode désormais tous les champs que lit la revue, ce qui permet de la construire depuis les fichiers déjà téléchargés : sur deux parties, la revue obtenue est identique à celle construite depuis l'API, à un pixel de trajectoire près.
 
 ## Ce que montrent les contrôles
 
