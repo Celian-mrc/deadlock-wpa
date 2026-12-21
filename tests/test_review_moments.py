@@ -208,6 +208,9 @@ def test_demo_objectives():
     assert out["urn"] == [{"t": 640, "pickup": 600, "slot": 4, "team": 0, "delivered": True}]
     assert out["crystals"] == [{"t": 1500, "crystals": [[1507, 0], [1507, 1], [1508, 0]]}]
     assert rm.demo_objectives(None, HERO_SLOT) == {"rifts": [], "urn": [], "crystals": []}
+    # Rift sans aucun instant (démo mal lue) : ignoré.
+    empty = {"active": None, "capture": None, "expire": None, "team": 1, "x": -7648, "y": 0}
+    assert rm.demo_objectives({"rifts": [empty]}, HERO_SLOT)["rifts"] == []
 
 
 def test_urn_delivery_is_read_from_the_position(monkeypatch):
@@ -254,3 +257,17 @@ def test_ult_back_during_fight():
     st = f["stats"]["1"]
     assert (st["ult"], st["ult_at"], st["ult_ready_from"], st["ult_hits"]) == ("used", 101, 100, 1)
     assert f["stats"]["7"]["ult"] == "down"
+
+
+def test_ult_seen_only_through_its_cooldown():
+    # Prêt au début du combat ; aucun lancer d'ulti dans la démo, mais une recharge commence à 101 s (l'ulti de Grey
+    # Talon n'apparaît pas parmi les lancers) : l'ulti a servi, cibles inconnues.
+    demo = {"hero_damage": [[98, 101, 107, 9, 100, 1], [101, 101, 107, 9, 100, 1]],
+            "ultimates": {"101": {"trained": 50, "down": [[101, 200]]}, "107": {"trained": 50, "down": []}},
+            "abilities": []}
+    replay = rm.Replay(demo, HERO_SLOT, TEAM)
+    paths = still_paths({1: (-7000, 0), 7: (-7000, 0), 8: (-7000, 0)})
+    f = rm.fights([kill(102, 7, 1, x=-7000, y=0), kill(103, 8, 1, x=-7000, y=0)], TEAM, paths, replay, LANES)[0]
+    st = f["stats"]["1"]
+    assert (st["ult"], st["ult_at"], st["ult_seen"], st["ult_hits"]) == ("used", 101, False, None)
+    assert f["stats"]["7"]["ult"] == "held"

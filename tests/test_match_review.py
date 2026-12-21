@@ -82,3 +82,14 @@ def test_items_and_snapshots(silver):
     items = silver.execute("SELECT item_id, t, sold_time_s, item_type, cost FROM items ORDER BY t").fetchall()
     assert items == [(111, 50, 300, "upgrade", 800), (999, 60, None, None, None)]  # objet inconnu : sans prix
     assert silver.execute("SELECT gold_assists, boss_damage FROM snapshots WHERE player_slot = 1").fetchone() == (75, 10)
+
+
+def test_demo_problem():
+    """Une démo vide ou décalée dans le temps est écartée : ses kills doivent tomber sur les morts des métadonnées."""
+    deaths = [89, 108, 132, 139, 148, 400, 900]
+    mi = {"players": [{"death_details": [{"game_time_s": t} for t in deaths]}]}
+    assert match_review.demo_problem({"kills": [{"t": t + 0.4} for t in deaths]}, mi) is None
+    assert "0 kills" in match_review.demo_problem({"kills": []}, mi)
+    assert "décalée" in match_review.demo_problem({"kills": [{"t": t - 1398} for t in deaths]}, mi)
+    # Peu de morts : une démo sans kill n'est pas suspecte.
+    assert match_review.demo_problem({"kills": []}, {"players": [{"death_details": [{"game_time_s": 100}]}]}) is None

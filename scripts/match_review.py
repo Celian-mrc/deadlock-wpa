@@ -67,6 +67,8 @@ MAP_SIZE = 1000   # positions ramenées à une grille de 0 à MAP_SIZE, dans le 
 MAP_RADIUS = 10752.0  # demi-côté de la carte en unités du jeu (API d'assets), si l'API est injoignable
 DEMO_VERSION = 5      # version des extractions de démo lues par cette page (demo_events.VERSION)
 OFFENSIVE_SHARE = 0.5  # capacité « faite pour toucher » : elle touche un héros adverse dans la moitié des parties
+# Part des morts de chaque héros avec l'ulti prêt, dans les démos de l'étude des notes (notes_study.py --demos).
+ULT_HERO_TABLE = PROJECT_ROOT / "docs" / "donnees" / "ulti-heros.csv"
 
 # ECitadelTeamObjective (citadel_gcmessages_common.proto) : numéro -> nom utilisé par le data lake.
 OBJECTIVE_NAMES = {0: "Core", 1: "Tier1Lane1", 2: "Tier1Lane2", 3: "Tier1Lane3", 4: "Tier1Lane4", 5: "Tier2Lane1",
@@ -283,6 +285,17 @@ def hero_references() -> tuple[dict, set[int]]:
     return precision, offensive
 
 
+def demo_references() -> dict:
+    """Part des morts de chaque héros survenues avec l'ulti prêt, dans les démos de l'étude des notes. Vide si
+    l'étude n'a pas été faite : la note des morts avec l'ulti prêt ne sort alors pas."""
+    out = {"ult_deaths": {}}
+    if ULT_HERO_TABLE.exists():
+        with open(ULT_HERO_TABLE, encoding="utf-8") as f:
+            out["ult_deaths"] = {int(r["hero_id"]): {"share": float(r["part_morts_ulti_pret"]), "deaths": int(r["morts"])}
+                                 for r in csv.DictReader(f)}
+    return out
+
+
 def farm_references() -> dict:
     """(héros, rang) -> médianes de farm et de premiers objets (farm_reference.py) ; rang 0 = tous rangs."""
     out = {}
@@ -387,7 +400,28 @@ def demo_events(match_id: int, use_demo: bool) -> dict | None:
     return events
 
 
+DEMO_CLOCK_TOLERANCE_S = 10  # écart médian toléré entre les kills de la démo et les morts des métadonnées
+
+
+def demo_problem(demo: dict, mi: dict) -> str | None:
+    """Pourquoi la démo ne peut pas servir à la revue de cette partie (None si elle concorde avec les métadonnées).
+    Certaines démos sont vides, ou décalées dans le temps : leur horloge part d'un autre instant que la partie."""
+    deaths = [d["game_time_s"] for p in mi["players"] for d in p.get("death_details") or [] if d.get("game_time_s")]
+    kills = [k["t"] for k in demo.get("kills") or [] if k.get("t") is not None]
+    if len(deaths) >= 5 and len(kills) < len(deaths) / 2:
+        return f"elle ne contient que {len(kills)} kills, contre {len(deaths)} morts dans les métadonnées"
+    if kills and deaths:
+        gaps = sorted(min(abs(k - d) for d in deaths) for k in kills)
+        if gaps[len(gaps) // 2] > DEMO_CLOCK_TOLERANCE_S:
+            return (f"son horloge est décalée (ses kills tombent à {gaps[len(gaps) // 2]:.0f} s, en médiane, de la mort "
+                    "la plus proche dans les métadonnées)")
+    return None
+
+
 def page_data(con, mi: dict, anonymous: bool, demo: dict | None = None) -> dict:
+    if demo and (why := demo_problem(demo, mi)):
+        print(f"Démo ignorée : {why}.")
+        demo = None
     heroes = {k: v["name"] for k, v in _names(REFERENCE_DIR / "heroes.csv", "hero_id").items()}
     items_ref = _names(REFERENCE_DIR / "items.csv", "item_id")
     scope = con.execute("SELECT team0_won, end_t, core_owner FROM wpa_scope").fetchone()
@@ -507,7 +541,7 @@ def page_data(con, mi: dict, anonymous: bool, demo: dict | None = None) -> dict:
         {q["player_slot"]: q.get("stats") or [] for q in mi["players"]},
         [tuple(d) for d in deaths], {q["player_slot"]: q.get("power_up_buffs") or [] for q in mi["players"]},
         (map_info or {}).get("rifts") or [], [(t, k) for t, _, k, _ in bosses if k is not None],
-        badge // 10 if badge else 0, farm_references(), firsts, precision)
+        badge // 10 if badge else 0, farm_references(), firsts, precision, demo_references())
 
     # Icônes : héros, objets achetés, capacités et armes des moments (dont le coup fatal de chaque kill).
     sources = ({k["source"] for k in moments["kills"] if k["source"]}

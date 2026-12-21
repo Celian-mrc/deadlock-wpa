@@ -17,6 +17,7 @@ Usage :
 """
 
 import argparse
+import http.client
 import json
 import urllib.request
 from pathlib import Path
@@ -43,15 +44,42 @@ def ability_id(class_name: str) -> int:
     return next(i["id"] for i in items if i.get("class_name") == class_name)
 
 
-def download_demo(match_id: int, out_dir: Path) -> Path:
+def download_demo(match_id: int, out_dir: Path, attempts: int = 10) -> Path:
+    """Télécharge la démo compressée, en reprenant là où la connexion a coupé (une connexion coupée finit le flux
+    sans erreur : on compare les octets reçus à la taille annoncée), puis la décompresse."""
     url = get_json(f"https://api.deadlock-api.com/v1/matches/{match_id}/salts").get("demo_url")
     if not url:
         raise SystemExit(f"{match_id} : pas de démo disponible.")
-    target = out_dir / f"{match_id}.dem"
-    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-    with urllib.request.urlopen(req, timeout=600) as resp, open(target, "wb") as out:
-        # Malgré l'extension .dem.bz2, les démos récentes sont compressées en zstd.
-        zstandard.ZstdDecompressor().copy_stream(resp, out)
+    packed, target = out_dir / f"{match_id}.dem.zst", out_dir / f"{match_id}.dem"
+    packed.unlink(missing_ok=True)
+    size = None
+    for attempt in range(1, attempts + 1):
+        got = packed.stat().st_size if packed.exists() else 0
+        headers = {"User-Agent": USER_AGENT, **({"Range": f"bytes={got}-"} if got else {})}
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=120) as resp:
+                if resp.status == 206:
+                    size = int(resp.headers["Content-Range"].rsplit("/", 1)[1])
+                else:  # reprise refusée : tout depuis le début
+                    got, size = 0, int(resp.headers.get("Content-Length") or 0) or None
+                with open(packed, "ab" if got else "wb") as out:
+                    while chunk := resp.read(1 << 20):
+                        out.write(chunk)
+        except (OSError, http.client.HTTPException) as exc:
+            print(f"Connexion coupée ({exc}), essai {attempt}/{attempts}.", flush=True)
+        got = packed.stat().st_size if packed.exists() else 0
+        if size and got >= size:
+            break
+        print(f"Reçu {got:,} octets sur {size or 0:,}, reprise (essai {attempt}/{attempts}).", flush=True)
+    else:
+        packed.unlink(missing_ok=True)
+        raise SystemExit(f"{match_id} : démo incomplète après {attempts} essais.")
+    try:
+        with open(packed, "rb") as src, open(target, "wb") as out:
+            # Malgré l'extension .dem.bz2, les démos récentes sont compressées en zstd.
+            zstandard.ZstdDecompressor().copy_stream(src, out)
+    finally:
+        packed.unlink(missing_ok=True)
     return target
 
 
