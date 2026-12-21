@@ -12,11 +12,12 @@ Probabilité de victoire en cours de partie et *Win Probability Added* (WPA) par
 - [x] Extraction de 48 fichiers source Ranked Beta Season 2 (42 journées), soit 138 206 parties (bronze)
 - [x] Tables propres (silver) et table d'états `(match, t)` (gold), avec contrôles qualité et test anti-fuite
 - [x] Mécaniques du jeu intégrées et vérifiées sur les données : [docs/mecaniques-du-jeu.md](docs/mecaniques-du-jeu.md)
-- [x] Modèle de probabilité de victoire enrichi (draft, rang, objets) et étude d'ablation : [docs/rapport-modele.md](docs/rapport-modele.md)
+- [x] Modèle de probabilité de victoire enrichi (draft, rang, souls par héros, objets possédés) et étude d'ablation : [docs/rapport-modele.md](docs/rapport-modele.md)
 - [x] WPA par événement, par joueur et par équipe : [docs/rapport-wpa.md](docs/rapport-wpa.md)
 - [x] Le WPA d'un joueur reflète-t-il son niveau ? Étude sur 360 192 parties : [docs/etude-joueurs.md](docs/etude-joueurs.md)
 - [x] Partager chaque kill selon la contribution réelle au combat (dégâts, soins, contrôles), reconstituée à la seconde et vérifiée sur des démos : [docs/etude-partage-kills.md](docs/etude-partage-kills.md)
 - [x] Ce que valent les sauvetages de Quantum Entanglement (Dynamo) : [docs/etude-sauvetages.md](docs/etude-sauvetages.md)
+- [x] Ce que vaut chaque objet du magasin (WPA des objets), par héros et par moment d'achat : [docs/etude-objets.md](docs/etude-objets.md)
 - [x] Revue d'une partie, y compris une partie du jour : page HTML interactive (`scripts/match_review.py`)
 
 ## Lancer le pipeline
@@ -49,6 +50,7 @@ Les tests tournent sur un match fictif construit à la main (`tests/conftest.py`
 - l'étude sur les joueurs : les trois règles de partage d'un kill, les composantes de variance, et un niveau estimé qui n'utilise que les parties précédentes ;
 - la lecture des métadonnées de Valve (décodage protobuf) et la reconstruction des contributions : matrice par tranche, recalage d'une trajectoire décalée, deux morts dans la même tranche, soins, conversion des contrôles en dégâts ;
 - la conversion des métadonnées d'une partie au format du data lake, pour la revue : rang moyen, rang absent, structures, Mid-Boss, objets, souls des assistances ;
+- les nouvelles variables du modèle (souls de chaque héros au dernier instantané, objets possédés à la seconde près) et le WPA des objets : comparaison à situation égale, achats annulés écartés ;
 - le nommage des fichiers extraits, qui ne doit pas confondre deux partitions, et le choix des fichiers source qui couvrent une période.
 
 `check_tables.py` complète ces tests sur les vraies données.
@@ -85,34 +87,39 @@ Le modèle est testé sur **30 842 parties jouées du 7 au 19 décembre 2026**, 
 
 | Modèle | Log loss | Précision | Erreur de calibration (ECE) |
 |---|---|---|---|
-| Constante 0,5 | 0,693 | 50,3 % | — |
-| LightGBM calibré | 0,524 | 72,3 % | 0,003 |
-| **Régression logistique calibrée** | **0,522** | **72,4 %** | **0,002** |
+| Constante 0,5 | 0,6931 | 50,3 % | — |
+| Régression logistique calibrée (sans objets possédés) | 0,5214 | 72,4 % | 0,002 |
+| **LightGBM calibré** | **0,5205** | **72,5 %** | **0,002** |
+| Régression logistique du WPA (sans objets), calibrée | 0,5228 | 72,3 % | 0,002 |
 
 **Ce qu'apporte chaque famille de variables** (LightGBM, log loss sur le test) :
 
 | Variables | Log loss | Précision |
 |---|---|---|
-| État de jeu seul | 0,550 | 69,6 % |
-| + objets | 0,549 | 69,6 % |
-| + rang | 0,548 | 69,8 % |
-| **+ draft** | **0,527** | **72,1 %** |
-| Tout | 0,524 | 72,3 % |
+| État de jeu seul | 0,5499 | 69,6 % |
+| + valeur des objets | 0,5486 | 69,6 % |
+| + rang | 0,5481 | 69,8 % |
+| **+ draft** | **0,5267** | **72,1 %** |
+| + draft + souls par héros | 0,5256 | 72,1 % |
+| Tout, sauf les souls par héros | 0,5215 | 72,4 % |
+| Tout, sauf les objets possédés | 0,5226 | 72,4 % |
+| Tout | 0,5206 | 72,5 % |
 
 - **Le draft fait la différence**, à toutes les phases de jeu et surtout au début.
   - À 5 minutes, le modèle a raison 62 % du temps, contre 57 % pour la règle « l'équipe la plus riche gagne ». C'est comparable aux 61 % que Batru annonce pour un modèle fondé sur le seul draft.
   - Les taux de victoire par héros vont de 42 % à 58 %, et ils sont corrélés à 0,86 entre la période d'entraînement et celle de test : le signal est réel, mais les patchs le déplacent.
-- **La régression logistique devance LightGBM.** Ses interactions héros × temps captent les héros qui montent en puissance ou déclinent au fil de la partie.
-- **Les objets n'apportent presque rien.** Le modèle s'en sert pourtant beaucoup, mais à la place du net worth : ils portent la même information économique.
+- **Les mêmes souls ne valent pas autant sur tous les héros.** Savoir qui détient les souls de l'équipe (son net worth, héros par héros) améliore le log loss de 1,2 ×10⁻³ par partie (± 0,4), et celui du modèle du WPA de 0,56 ×10⁻³ (± 0,20). À 30 minutes, 1 000 souls de plus valent 0,7 point de probabilité de victoire sur Nurse Harrow, Solomon ou Vyper, deux fois plus que sur Lash ou Calico (0,3 point). Le modèle ne dit pas pourquoi : un build qui se renforce avec les souls, ou l'information qu'elles portent (un soutien riche signale une équipe qui domine). Le tableau complet est dans le [rapport](docs/rapport-modele.md).
+- **Le build compte, pas la valeur des objets.** La valeur totale des objets possédés n'apporte presque rien : elle répète le net worth. Savoir quels objets de palier 3 et 4 chaque équipe possède améliore en revanche le log loss de 2,2 ×10⁻³ par partie (± 0,5), plus que le rang. Ces objets restent hors du modèle du WPA, car un achat dépense des souls déjà gagnées. La valeur de chaque choix d'achat est mesurée à part (voir plus bas).
+- **LightGBM passe devant la régression logistique** grâce aux objets possédés, qu'elle n'utilise pas. Sans eux, la régression logistique reste meilleure (log loss 0,5217 contre 0,5226, avant calibration) : ses interactions héros × temps captent les héros qui montent en puissance ou déclinent au fil de la partie.
 - **Le rang individuel aide peu.** Le matchmaking équilibre les équipes : l'écart de rang moyen entre elles est de 0,2 sous-rang en médiane. Deux autres projets avaient fait le même constat.
 
 Précision à minute fixe :
 
 | Minute | Règle « l'équipe la plus riche gagne » | Modèle |
 |---|---|---|
-| 5 | 56,9 % | 62,1 % |
-| 15 | 66,1 % | 69,7 % |
-| 30 | 79,5 % | 82,3 % |
+| 5 | 56,9 % | 62,6 % |
+| 15 | 66,1 % | 69,6 % |
+| 30 | 79,5 % | 82,4 % |
 
 Le détail par phase de jeu, la calibration et l'importance des variables sont dans le [rapport](docs/rapport-modele.md).
 
@@ -127,27 +134,27 @@ La probabilité de victoire est évaluée à t = 0, puis une seconde avant et à
 - au draft pour la probabilité de départ ;
 - à la destruction du Core pour le passage final à 1 ou 0.
 
-Par construction, les WPA d'une équipe totalisent exactement +0,5 pour le vainqueur et −0,5 pour le perdant ; le script le vérifie. Le calcul porte sur les 30 842 parties de test, jamais vues par le modèle. Il utilise une variante du modèle sans les objets : un achat dépense des souls déjà gagnées, ce n'est pas une action qui crée de la valeur.
+Par construction, les WPA d'une équipe totalisent exactement +0,5 pour le vainqueur et −0,5 pour le perdant ; le script le vérifie. Le calcul porte sur les 30 842 parties de test, jamais vues par le modèle. Il utilise une variante du modèle sans les objets, mais avec les souls de chaque héros : un achat dépense des souls déjà gagnées, ce n'est pas une action qui crée de la valeur (sa valeur de choix est mesurée à part, voir [Ce que vaut chaque objet](#ce-que-vaut-chaque-objet)).
 
 **Comment les vainqueurs construisent leur +50 %** (moyenne par match) :
 
 | Famille d'événements | Solde net |
 |---|---|
-| Kills et morts | +44,5 % |
-| Structures | +14,3 % |
+| Kills et morts | +44,3 % |
+| Structures | +14,2 % |
 | Mid-Boss et Rejuvenator | +3,6 % |
-| Draft et rangs | +2,6 % |
-| Temps qui passe | −14,3 % |
-| Autres (économie, abandons, fin sans Core) | −0,7 % |
+| Draft et rangs | +2,4 % |
+| Temps qui passe | −14,2 % |
+| Autres (économie, abandons, fin sans Core) | −0,4 % |
 
 Le temps qui passe coûte aux vainqueurs, parce qu'une partie de l'avantage d'un kill s'efface quand la victime réapparaît. Les données le confirment : environ 95 % de cette dérive survient pendant qu'un joueur est mort ou réapparaît.
 
 **Ce que vaut un événement** (gain moyen pour l'équipe qui en profite) :
 
-- **Un kill** vaut +2,2 % avant 10 minutes et +5,4 % après 30, car le temps de mort et les primes augmentent. Il vaut +5,0 % quand la victime est au moins 20 % plus riche que son équipe, contre +4,2 % quand elle est au moins 20 % plus pauvre.
-- **Une structure** : Walker +5,8 %, Guardian +4,6 %, Shrine +2,8 %, Base Guardian +2,4 %, Titan +1,6 %. Les structures intérieures valent moins, parce qu'elles tombent quand la partie est déjà jouée.
-- **Le Mid-Boss** : sa mort rapporte +1,5 %, la récupération du Rejuvenator +4,1 %, et +5,0 % quand il est volé par l'équipe qui n'a pas tué le boss.
-- **Un abandon** fait gagner +11,9 % à l'équipe adverse.
+- **Un kill** vaut +2,4 % avant 10 minutes et +5,4 % après 30, car le temps de mort et les primes augmentent. Il vaut +5,0 % quand la victime est au moins 20 % plus riche que son équipe, contre +4,2 % quand elle est au moins 20 % plus pauvre.
+- **Une structure** : Walker +5,7 %, Guardian +4,5 %, Shrine +2,8 %, Base Guardian +2,3 %, Titan +1,6 %. Les structures intérieures valent moins, parce qu'elles tombent quand la partie est déjà jouée.
+- **Le Mid-Boss** : sa mort rapporte +1,4 %, la récupération du Rejuvenator +4,1 %, et +4,9 % quand il est volé par l'équipe qui n'a pas tué le boss.
+- **Un abandon** fait gagner +11,8 % à l'équipe adverse.
 
 Côté joueurs, seuls les actes individuels sont crédités : kills, assistances, morts, dégâts sur les structures détruites, abandons. Les données ne disent pas qui a assisté chaque kill, seulement combien d'assistances chaque joueur gagne entre deux instantanés. Le gain d'un kill est donc partagé entre le tueur et ses assistants probables : un coéquipier qui a gagné A assistances pendant que son équipe faisait K kills compte pour A / K, le tueur pour 1. Les assistants reçoivent ainsi 60 % du gain des kills, et les héros de soutien, comme Paige ou Rem, ne sont plus pénalisés. Compter le tueur et chaque assistant à égalité reste une convention : l'étude ci-dessous montre que créditer le tueur seul mesure mieux le niveau d'un joueur. Le classement des héros et l'exemple détaillé sont dans le [rapport WPA](docs/rapport-wpa.md).
 
@@ -165,19 +172,19 @@ Le WPA est comparé avec trois règles de partage d'un kill (tueur et assistants
 | Mesure | Parties pour juger un joueur | Gain de prédiction (log loss × 1 000) | Précision avant la partie |
 |---|---|---|---|
 | Aucune (draft et rangs seuls) | — | — | 58,3 % |
-| WPA, tueur et assistants à égalité (règle du projet) | 33 | +10,5 | 60,0 % |
+| WPA, tueur et assistants à égalité (règle du projet) | 33 | +10,5 | 59,9 % |
 | WPA, tueur compté double | 31 | +13,4 | 60,4 % |
-| **WPA, tueur seul** | 32 | **+17,7** | **61,1 %** |
-| Kills + assistances − morts | 40 | +16,4 | 60,9 % |
+| **WPA, tueur seul** | 32 | **+17,6** | **61,1 %** |
+| Kills + assistances − morts | 40 | +16,3 | 60,9 % |
 | Part des souls de l'équipe | 18 | +9,2 | 59,8 % |
-| Victoires | 430 | +2,7 | 58,8 % |
+| Victoires | 430 | +2,7 | 58,7 % |
 
 « Parties pour juger un joueur » : nombre de parties pour que la moyenne d'un joueur atteigne une fiabilité de 0,8.
 
-- **Le WPA distingue les joueurs.** Il suffit d'environ 33 parties pour juger un joueur sur son WPA, contre 430 sur ses victoires. Chez les joueurs d'au moins 20 parties, la moyenne sur les parties paires et celle sur les parties impaires sont corrélées à 0,59.
+- **Le WPA distingue les joueurs.** Il suffit d'environ 33 parties pour juger un joueur sur son WPA, contre 430 sur ses victoires. Chez les joueurs d'au moins 20 parties, la moyenne sur les parties paires et celle sur les parties impaires sont corrélées à 0,60.
 - **Il aide à prédire les parties suivantes.** Avec le WPA passé des 12 joueurs, la précision avant la partie passe de 58,3 % à 61,1 %. Le modèle connaissait déjà les rangs : le rang ne résume donc pas tout le niveau d'un joueur.
-- **Créditer le tueur seul donne un meilleur indicateur de niveau que le partage à égalité.** Son gain est plus élevé de 7,2 ± 0,4 (écart calculé partie par partie), pour une stabilité comparable. Deux raisons possibles. D'abord, on ne connaît les assistants de chaque kill qu'à l'intervalle près. Ensuite, le jeu donne une assistance à tout joueur proche de la victime, même s'il n'a rien fait ([mécaniques du jeu](docs/mecaniques-du-jeu.md#assistances--qui-est-crédité-dun-kill-)). Une assistance mesure donc surtout la présence dans le combat.
-- **Kills + assistances − morts fait presque aussi bien** : 1,25 ± 0,6 de moins que le WPA tueur seul. Pour juger un joueur, donner à chaque kill sa valeur selon la situation apporte peu. Le WPA reste utile pour mesurer ce que vaut chaque événement et pour raconter une partie.
+- **Créditer le tueur seul donne un meilleur indicateur de niveau que le partage à égalité.** Son gain est plus élevé de 7,1 ± 0,4 (écart calculé partie par partie), pour une stabilité comparable. Deux raisons possibles. D'abord, on ne connaît les assistants de chaque kill qu'à l'intervalle près. Ensuite, le jeu donne une assistance à tout joueur proche de la victime, même s'il n'a rien fait ([mécaniques du jeu](docs/mecaniques-du-jeu.md#assistances--qui-est-crédité-dun-kill-)). Une assistance mesure donc surtout la présence dans le combat.
+- **Kills + assistances − morts fait presque aussi bien** : 1,3 ± 0,6 de moins que le WPA tueur seul. Pour juger un joueur, donner à chaque kill sa valeur selon la situation apporte peu. Le WPA reste utile pour mesurer ce que vaut chaque événement et pour raconter une partie.
 - **La part des souls est la mesure la plus stable, mais pas la plus prédictive.** Elle reflète peut-être le rôle pris dans l'équipe plus que le niveau.
 - **Les morts, seules, ne prédisent presque rien** (+0,9), alors qu'elles sont aussi stables que le WPA total. Les joueurs qui gagnent le plus par leurs kills sont aussi ceux qui perdent le plus en mourant : les deux composantes sont corrélées à −0,40. Mourir souvent va avec un style agressif.
 - **Les victoires ne disent presque rien sur 9 jours**, et les ajouter au WPA n'améliore pas la prédiction.
@@ -218,16 +225,16 @@ Les dégâts reconstitués représentent 97 % des dégâts réels. Le tueur n'es
 
 | Règle | Part du crédit des kills pour les coéquipiers du tueur | Fiabilité d'une partie (IC 95 %) |
 |---|---|---|
-| Tueur et assistants à égalité (règle du projet) | 61 % | 0,079 (0,053 à 0,105) |
-| Le tueur compte double | 45 % | 0,083 (0,056 à 0,111) |
-| Tueur seul | 0 % | 0,073 (0,045 à 0,100) |
-| Selon les dégâts du combat fatal | 51 % | 0,081 (0,055 à 0,109) |
-| Dégâts + soins | 52 % | 0,084 (0,057 à 0,112) |
-| Dégâts + soins + contrôles | 53 % | 0,084 (0,056 à 0,111) |
+| Tueur et assistants à égalité (règle du projet) | 61 % | 0,075 (0,049 à 0,102) |
+| Le tueur compte double | 45 % | 0,079 (0,052 à 0,106) |
+| Tueur seul | 0 % | 0,069 (0,042 à 0,097) |
+| Selon les dégâts du combat fatal | 51 % | 0,079 (0,052 à 0,106) |
+| Dégâts + soins | 52 % | 0,081 (0,054 à 0,109) |
+| Dégâts + soins + contrôles | 52 % | 0,081 (0,054 à 0,109) |
 
 - **Sur la stabilité, aucune règle ne se distingue.** L'écart de fiabilité avec la règle du projet, calculé sur les mêmes rééchantillonnages des joueurs, contient 0 pour toutes les règles. Sur un premier échantillon de même taille, le tueur seul et le partage selon les dégâts arrivaient en tête : avec 50 joueurs suivis, ces différences sont du bruit. La valeur prédictive, qui départageait les règles dans l'étude des joueurs, demanderait les métadonnées de presque toutes les parties de la période.
-- **La contribution change surtout le classement des héros.** Les héros qui font eux-mêmes les dégâts gagnent (Haze passe de +6,2 à +11,8 points de probabilité de victoire par partie, Drifter de +2,2 à +6,0). Ceux qui récoltent des assistances par leur présence perdent (Paige de +8,9 à +3,5, Nurse Harrow de +6,4 à +2,8).
-- **Les soins et les contrôles comptent pour les soutiens.** Avec les dégâts seuls, Rem tombe à 0,0 et Nurse Harrow à −4,6 ; les soins les remontent à +6,2 et +2,9. Les contrôles font de même pour Dynamo, de +3,5 à +5,6.
+- **La contribution change surtout le classement des héros.** Les héros qui font eux-mêmes les dégâts gagnent (Haze passe de +6,1 à +11,7 points de probabilité de victoire par partie, Drifter de +2,2 à +6,0). Ceux qui récoltent des assistances par leur présence perdent (Paige de +8,8 à +3,5, Nurse Harrow de +6,2 à +2,6).
+- **Les soins et les contrôles comptent pour les soutiens.** Avec les dégâts seuls, Rem tombe à −0,2 et Nurse Harrow à −4,6 ; les soins les remontent à +5,9 et +2,8. Les contrôles font de même pour Dynamo, de +3,4 à +5,5.
 
 Le WPA principal du projet garde le partage à égalité : la contribution demande un fichier par partie, et elle ne rend pas la mesure plus stable. Elle décrit en revanche mieux qui a fait chaque kill. Le détail est dans le [rapport de l'étude](docs/etude-partage-kills.md).
 
@@ -252,11 +259,35 @@ Quantum Entanglement téléporte Dynamo et, en lancement alternatif, les alliés
 
 | Joueurs protégés | Cas | Morts attendues sans le sort | Morts réelles | Morts évitées | WPA (points de %) |
 |---|---|---|---|---|---|
-| Alliés emmenés | 38 | 4,0 | 1 | +3,0 | +10,6 |
-| Dynamo lui-même | 39 | 7,9 | 6 | +1,9 | +9,6 |
-| Total | 77 | 12,0 | 7 | +5,0 | +20,2 |
+| Alliés emmenés | 38 | 4,0 | 1 | +3,0 | +10,8 |
+| Dynamo lui-même | 39 | 7,9 | 6 | +1,9 | +9,5 |
+| Total | 77 | 12,0 | 7 | +5,0 | +20,3 |
 
-Sur ces 39 lancers de 2 parties, le sort rapporte environ 10 points de probabilité de victoire par partie. C'est du même ordre que tout le WPA individuel moyen d'un Dynamo : +8,5 points par partie avec la règle du projet, +5,6 avec le partage selon la contribution. Ce chiffre illustre la méthode, ce n'est pas une estimation : deux parties, un seul joueur de Dynamo. Le modèle ne voit pas non plus les menaces que Dynamo anticipe, comme une capacité ultime adverse sur le point d'être lancée. Le détail est dans le [rapport](docs/etude-sauvetages.md).
+Sur ces 39 lancers de 2 parties, le sort rapporte environ 10 points de probabilité de victoire par partie. C'est du même ordre que tout le WPA individuel moyen d'un Dynamo : +8,4 points par partie avec la règle du projet, +5,5 avec le partage selon la contribution. Ce chiffre illustre la méthode, ce n'est pas une estimation : deux parties, un seul joueur de Dynamo. Le modèle ne voit pas non plus les menaces que Dynamo anticipe, comme une capacité ultime adverse sur le point d'être lancée. Le détail est dans le [rapport](docs/etude-sauvetages.md).
+
+## Ce que vaut chaque objet
+
+![WPA des objets en tête et en queue du classement](docs/img/etude-objets.png)
+
+Acheter un objet ne crée pas de valeur en soi : on dépense des souls déjà gagnées, et c'est pourquoi le modèle du WPA ignore les objets. Mais à souls égales, tous les choix ne se valent pas. `scripts/item_study.py` mesure, pour chaque objet du magasin, si ses acheteurs gagnent plus souvent que ceux qui, dans la même situation, ont acheté autre chose. Il porte sur les 360 192 parties classées du 7 au 15 décembre, que le modèle n'a jamais vues, soit 70 millions d'achats.
+
+- Pour chaque achat, on calcule la probabilité de victoire de l'équipe à la seconde de l'achat, puis l'écart au modèle : victoire (1 ou 0) moins cette probabilité.
+- On le compare à celui des autres objets achetés dans la même situation : même héros, même palier, même tranche de 5 minutes, même dixième de probabilité de victoire. C'est la méthode du [WPA des objets de deadlock-api](https://github.com/deadlock-api/deadlock-api/tree/master/workers/wpa-tool), appliquée avec notre propre modèle.
+- Le taux de victoire brut serait trompeur : un objet de palier 4 « gagne » 55 % du temps, parce qu'on l'achète quand on mène (54,6 % de probabilité de victoire au moment de l'achat).
+
+Résultats :
+
+- **Les objets se distinguent nettement.** Hors bruit de mesure, leurs WPA s'écartent de 0,60 point (écart type), pour une incertitude de 0,10 point par objet. Mesuré sur deux moitiés disjointes des parties, le classement se reproduit presque à l'identique (corrélation 0,97), et il reste stable d'une semaine à l'autre (0,96).
+- **En tête** : Torment Pulse (+2,0 points), Cheat Death (+1,7), Magic Carpet (+1,7). **En queue** : Golden Goose Egg (−2,5), Disarming Hex (−2,1), Fury Trance (−2,0).
+- **La valeur d'un objet dépend du héros** : pour un même objet, elle varie de 0,81 point d'un héros à l'autre, plus que d'un objet à l'autre. Bullet Lifesteal vaut +1,8 point sur Grey Talon et −3,7 sur McGinnis. Les paires rares sont rapprochées de la valeur de l'objet (Bayes empirique), pour ne pas prendre le bruit pour un effet.
+- **deadlock-api trouve presque la même chose** avec son propre modèle et ses propres données : corrélation de 0,91 objet par objet, et de 0,87 par héros et objet. Avec notre modèle d'avant les souls par héros, la corrélation est de 0,999 : le résultat tient à la comparaison à situation égale, pas au modèle.
+- **Ce n'est pas un effet causal.** Un objet acheté dans des situations que le modèle ne voit pas (un adversaire qui domine, une composition précise) hérite de leurs résultats, et le niveau des joueurs qui le choisissent passe en partie dans sa valeur.
+
+```bash
+WPA_DATA_DIR=data/joueurs python scripts/item_study.py   # environ 40 min : docs/etude-objets.md et docs/donnees/
+```
+
+Les valeurs par objet et par héros sont publiées dans [`docs/donnees/`](docs/donnees/) (agrégats, sans identifiant). Le détail par héros et par moment d'achat est dans le [rapport](docs/etude-objets.md).
 
 ## Revue d'une partie
 
@@ -268,7 +299,10 @@ Sur ces 39 lancers de 2 parties, le sort rapporte environ 10 points de probabili
 - ses cinq moments clés : les gains et les pertes les plus importants qui lui sont crédités ;
 - la chronologie des kills, structures, Mid-Boss et Rejuvenator, avec la valeur de chacun ;
 - l'état de la partie à n'importe quel instant : probabilité de victoire, scores, souls, objets et positions sur une minicarte, avec une lecture accélérée ;
-- pour chaque kill, la part de chaque coéquipier selon ses dégâts, soins et contrôles pendant le combat fatal.
+- pour chaque kill, la part de chaque coéquipier selon ses dégâts, soins et contrôles pendant le combat fatal ;
+- chacun de ses achats, avec la valeur de l'objet pour son héros, tirée de l'étude des objets.
+
+![Revue d'une partie : les achats du joueur et la valeur de chaque objet pour son héros](docs/img/revue-achats.png)
 
 Dans la revue, un kill est partagé selon la contribution au combat plutôt qu'à égalité. L'étude précédente montre que cette règle n'est pas plus stable, mais elle décrit mieux qui a fait chaque kill, et c'est ce qu'une revue doit montrer.
 
@@ -302,4 +336,5 @@ Les chiffres portent sur 137 759 matchs valides.
 - L'Unstable Rift n'est visible qu'à travers les souls versées aux instantanés : on sait quelle équipe l'a pris, à 3 à 5 minutes près.
 - La force des héros dérive d'un patch à l'autre. L'entraînement privilégie les parties récentes et inclut des parties d'après les patchs des 26, 29 et 30 novembre, mais le modèle reste à réentraîner régulièrement.
 - **WPA** : les assistants de chaque kill sont estimés à l'échelle de l'intervalle entre deux instantanés (l'étude du partage selon la contribution les reconstitue à la seconde, sur un échantillon) ; les soins et boucliers qui ne mènent pas à un kill ne sont pas crédités, pas plus que les alliés sauvés d'une mort probable ; l'économie est créditée à l'équipe, pas aux joueurs qui farment ; le WPA mesure une association, pas un effet causal.
-- La comparaison avec les autres projets n'est pas directe : autres données, autres modes de jeu, autre période. Deadlock Power Curves annonce par exemple 72 % de précision à 15 minutes et 82 % à 30 minutes. deadlock-api calcule de son côté un [WPA par objet](https://github.com/deadlock-api/deadlock-api/tree/master/workers/wpa-tool) : ce que vaut l'achat d'un objet, et non un événement de la partie.
+- La comparaison avec les autres projets n'est pas directe : autres données, autres modes de jeu, autre période. Deadlock Power Curves annonce par exemple 72 % de précision à 15 minutes et 82 % à 30 minutes.
+- **WPA des objets** : chaque objet est mesuré seul, sans les combinaisons ni l'ordre d'achat ; les valeurs suivent l'équilibrage de la période étudiée et changeront avec les patchs.

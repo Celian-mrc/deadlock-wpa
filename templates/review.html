@@ -119,6 +119,22 @@ select { font: inherit; color: inherit; background: var(--surface); border: 1px 
 #detail th, #detail td { text-align: right; padding: 3px 6px; border-bottom: 1px solid var(--grid); }
 #detail th:first-child, #detail td:first-child { text-align: left; }
 #detail th { color: var(--ink-2); font-weight: 500; font-size: 12px; }
+#purchases-card { margin-top: 16px; }
+.purchases-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+#purchases-summary { color: var(--ink-2); font-size: 13px; }
+#purchases { list-style: none; margin: 8px 0 0; padding: 0; columns: 3 320px; column-gap: 24px; }
+#purchases li { break-inside: avoid; display: grid; grid-template-columns: 40px 18px minmax(0, 1fr) 84px 58px; gap: 8px; align-items: center;
+                padding: 5px 6px; border-bottom: 1px solid var(--grid); cursor: pointer; }
+#purchases li:hover { background: var(--hover); }
+#purchases li.current { background: var(--hover); }
+#purchases .t { color: var(--ink-2); font-size: 12px; }
+#purchases .iname { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#purchases .iname small { color: var(--ink-2); }
+#purchases .bar { position: relative; height: 10px; }
+#purchases .bar::before { content: ""; position: absolute; left: 50%; top: -2px; bottom: -2px; width: 1px; background: var(--axis); }
+#purchases .bar span { position: absolute; top: 1px; height: 8px; border-radius: 2px; }
+#purchases .v { text-align: right; font-size: 12px; white-space: nowrap; }
+.purchases-note { color: var(--ink-2); font-size: 12px; margin: 8px 0 0; }
 .method { color: var(--ink-2); font-size: 12px; margin-top: 20px; max-width: 900px; }
 .method p { margin: 6px 0; }
 @media (max-width: 1050px) {
@@ -197,8 +213,17 @@ select { font: inherit; color: inherit; background: var(--surface); border: 1px 
     </div>
   </section>
 
+  <section class="card" id="purchases-card" hidden>
+    <div class="purchases-head">
+      <h2>Achats du joueur</h2>
+      <div id="purchases-summary" class="num"></div>
+    </div>
+    <ul id="purchases"></ul>
+    <p class="purchases-note" id="purchases-note"></p>
+  </section>
+
   <div class="method">
-    <p><strong>Méthode.</strong> La probabilité de victoire vient du modèle du projet Deadlock WPA (draft, rangs et état de la partie ; les objets n'en font pas partie). Elle est évaluée au début, puis juste avant et juste après chaque événement daté. La variation à l'instant d'un événement lui revient. Celle d'un kill est partagée entre le tueur et ses coéquipiers selon leur contribution au combat fatal : dégâts, soins et contrôles, reconstitués à la seconde à partir des métadonnées de Valve. Sans reconstitution, le tueur et ses assistants probables sont comptés à égalité. Une structure détruite est partagée selon les dégâts aux objectifs.</p>
+    <p><strong>Méthode.</strong> La probabilité de victoire vient du modèle du projet Deadlock WPA (draft, rangs et état de la partie, dont les souls de chaque héros ; les objets n'en font pas partie : leur valeur est mesurée à part, dans la section des achats). Elle est évaluée au début, puis juste avant et juste après chaque événement daté. La variation à l'instant d'un événement lui revient. Celle d'un kill est partagée entre le tueur et ses coéquipiers selon leur contribution au combat fatal : dégâts, soins et contrôles, reconstitués à la seconde à partir des métadonnées de Valve. Sans reconstitution, le tueur et ses assistants probables sont comptés à égalité. Une structure détruite est partagée selon les dégâts aux objectifs.</p>
     <p><strong>Limites.</strong> L'économie n'est connue qu'aux relevés de Valve, toutes les 3 à 5 minutes. Les boucliers donnés aux alliés et les sauvetages ne sont pas crédités. Le WPA mesure une association, pas un effet causal. <span id="generated"></span></p>
   </div>
 </main>
@@ -210,7 +235,10 @@ const DATA = /*__REVIEW_DATA__*/null;
   const $ = (id) => document.getElementById(id);
   const SVGNS = "http://www.w3.org/2000/svg";
   const pct = (v, d = 1) => (100 * v).toLocaleString("fr-FR", { minimumFractionDigits: d, maximumFractionDigits: d }) + "\u202f%";
-  const pts = (v) => (v >= 0 ? "+" : "\u2212") + Math.abs(100 * v).toLocaleString("fr-FR", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + "\u202fpt" + (Math.abs(100 * v) >= 2 ? "s" : "");
+  const pts = (v) => {
+    const r = Math.round(1000 * v) / 10;  // arrondi d'abord : pas de « −0,0 »
+    return (r >= 0 ? "+" : "\u2212") + Math.abs(r).toLocaleString("fr-FR", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + "\u202fpt" + (Math.abs(r) >= 2 ? "s" : "");
+  };
   const mmss = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
   const fmtInt = (v) => Math.round(v).toLocaleString("fr-FR");
   const compact = (v) => v >= 10000 ? (v / 1000).toLocaleString("fr-FR", { maximumFractionDigits: 1 }) + "\u202fk" : fmtInt(v);
@@ -530,7 +558,8 @@ const DATA = /*__REVIEW_DATA__*/null;
     const deadFor = lastDeath && t < lastDeath[0] + lastDeath[3] ? lastDeath[0] + lastDeath[3] - t : 0;
     const path = DATA.paths[String(p.slot)];
     const dead = path ? path.hp[Math.min(t, path.hp.length - 1)] === 0 : deadFor > 0;
-    const items = p.items.filter(([bt, , sold]) => bt <= t && (!sold || sold > t)).map(([, id]) => DATA.items[String(id)]).filter(Boolean);
+    const items = p.items.filter(([bt, , sold]) => bt <= t && (!sold || sold > t))
+      .map(([, id, , value]) => DATA.items[String(id)] && { ...DATA.items[String(id)], value }).filter(Boolean);
     return { netWorth: snap[1], level: snap[2], assists: snap[3], kills, deaths: deaths.length, dead, deadFor, items };
   }
 
@@ -559,7 +588,8 @@ const DATA = /*__REVIEW_DATA__*/null;
           el("span", { class: "pmeta num", text: s.dead ? `mort${s.deadFor ? ` · réapparaît dans ${Math.ceil(s.deadFor)} s` : ""}` : `niveau ${s.level}` }),
           el("span", { class: "pmeta num", style: "text-align:right", text: s.netWorth == null ? "—" : `${compact(s.netWorth)} souls` }),
           el("div", { class: "pitems" }, s.items.sort((a, b) => b.tier - a.tier).map((it) =>
-            el("span", { class: `chip ${it.slot}`, title: `${it.name} (palier ${it.tier}, ${fmtInt(it.cost)} souls)`, text: it.tier })))]);
+            el("span", { class: `chip ${it.slot}`, text: it.tier,
+              title: `${it.name} (palier ${it.tier}, ${fmtInt(it.cost)} souls)` + (it.value == null ? "" : ` · valeur pour ${p.hero} : ${pts(it.value)}`) })))]);
         const pick = () => { state.slot = p.slot; state.eventId = null; renderAll(); };
         row.addEventListener("click", pick);
         row.addEventListener("keydown", (k2) => { if (k2.key === "Enter") pick(); });
@@ -655,6 +685,53 @@ const DATA = /*__REVIEW_DATA__*/null;
     box.append(table);
   }
 
+  // --- Achats du joueur et valeur de chaque objet pour son héros (étude des objets) ------------------
+  const VALUE_SCALE = 0.03;  // ±3 points remplissent la demi-barre
+  function renderPurchases() {
+    const card = $("purchases-card");
+    card.hidden = !DATA.item_study;
+    if (!DATA.item_study) return;
+    const p = P[state.slot];
+    const list = $("purchases");
+    list.textContent = "";
+    const valued = p.items.filter((it) => it[3] != null);
+    for (const [t, id, sold, value] of p.items) {
+      const it = DATA.items[String(id)];
+      if (!it) continue;
+      const bar = el("div", { class: "bar", "aria-hidden": "true" });
+      const shown = value == null ? 0 : Math.round(1000 * value) / 1000;  // comme le texte : au dixième de point
+      if (shown !== 0) {
+        const w = Math.min(Math.abs(shown) / VALUE_SCALE, 1) * 50;
+        bar.append(el("span", { style: `${shown > 0 ? "left:50%" : `left:${50 - w}%`};width:${w}%;background:var(${shown > 0 ? "--ally" : "--enemy"})` }));
+      }
+      const note = sold != null ? " · revendu" : "";
+      const resold = sold != null ? ` Revendu à ${mmss(sold)}.` : "";
+      const li = el("li", { "data-t": t, title: (value == null ? `${it.name} : pas un choix d'achat (revendu dans les ${DATA.item_study.revente_minimum_s} s) ou pas de valeur mesurée.`
+        : `${it.name} pour ${p.hero} : ${pts(value)} de victoires par rapport aux autres objets achetés dans la même situation.`) + resold }, [
+        el("span", { class: "t num", text: mmss(t) }),
+        el("span", { class: `chip ${it.slot}`, text: it.tier }),
+        el("span", { class: "iname" }, [it.name, el("small", { text: note })]),
+        bar,
+        el("span", { class: "v num", text: value == null ? "—" : pts(value) })]);
+      li.addEventListener("click", () => { state.eventId = null; setTime(t); });
+      list.append(li);
+    }
+    const summary = $("purchases-summary");
+    summary.textContent = "";
+    if (valued.length) {
+      const mean = valued.reduce((s, it) => s + it[3], 0) / valued.length;
+      const best = valued.reduce((a, b) => (b[3] > a[3] ? b : a));
+      const worst = valued.reduce((a, b) => (b[3] < a[3] ? b : a));
+      const name = (it) => DATA.items[String(it[1])]?.name ?? "objet";
+      summary.textContent = `Valeur moyenne d'un achat : ${pts(mean)} · meilleur : ${name(best)} (${pts(best[3])}) · moins bon : ${name(worst)} (${pts(worst[3])})`;
+    }
+    const s = DATA.item_study;
+    $("purchases-note").textContent = `Valeur d'un objet pour ce héros : de combien de points les équipes qui l'achètent avec ce héros gagnent plus (ou moins) souvent qu'avec les autres objets achetés dans la même situation (même palier, même moment, même probabilité de victoire). Mesurée sur ${fmtInt(s.parties)} parties classées du ${s.premier_jour} au ${s.dernier_jour} ; une association, pas un effet causal. Cliquer sur un achat place la partie à cet instant.`;
+  }
+  function markPurchases() {
+    for (const li of $("purchases").children) li.classList.toggle("current", Number(li.dataset.t) === state.t);
+  }
+
   // --- Temps et lecture -----------------------------------------------------------------------
   const slider = $("time");
   slider.max = END;
@@ -664,7 +741,7 @@ const DATA = /*__REVIEW_DATA__*/null;
     if (fromOutside) slider.value = state.t;
     $("clock").textContent = mmss(state.t);
     renderChart(); renderReadout(); renderWpBar(state.t); renderTeams(state.t); renderMap(state.t); renderDetail();
-    markTimeline(!state.playing);
+    markTimeline(!state.playing); markPurchases();
     for (const b of $("moments").querySelectorAll(".moment")) {
       b.setAttribute("aria-pressed", String(Number(b.dataset.t) === state.t && (state.eventId == null || String(state.eventId) === b.dataset.id)));
     }
@@ -693,7 +770,7 @@ const DATA = /*__REVIEW_DATA__*/null;
   });
 
   function renderAll() {
-    renderHeader(); renderStats(); renderMoments(); renderTimeline(); renderMapLegend();
+    renderHeader(); renderStats(); renderMoments(); renderTimeline(); renderMapLegend(); renderPurchases();
     setTime(state.t);
   }
   $("generated").textContent = `Page générée le ${DATA.generated} par scripts/match_review.py.`;

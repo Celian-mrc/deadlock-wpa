@@ -1,6 +1,6 @@
 # Le WPA d'un joueur reflète-t-il son niveau ?
 
-*Généré par `scripts/player_study.py` le 2026-12-20 00:24 UTC. Ne pas modifier à la main : relancer le script.*
+*Généré par `scripts/player_study.py` le 2026-12-21 11:42 UTC. Ne pas modifier à la main : relancer le script.*
 
 ## Données
 
@@ -14,9 +14,9 @@ La **fiabilité d'une partie** est la part de la variance d'une mesure qui disti
 
 | Mesure | Fiabilité d'une partie | Sans correction du héros | Parties pour 0,8 | Paires / impaires (IC 95 %) |
 |---|---|---|---|---|
-| WPA, tueur et assistants à égalité (règle du projet) | 0.109 | 0.116 | 33 | 0.59 (0.59 à 0.60) |
-| WPA, le tueur compte double | 0.114 | 0.121 | 31 | 0.61 (0.60 à 0.61) |
-| WPA, tueur seul | 0.112 | 0.140 | 32 | 0.61 (0.60 à 0.61) |
+| WPA, tueur et assistants à égalité (règle du projet) | 0.109 | 0.117 | 33 | 0.60 (0.59 à 0.60) |
+| WPA, le tueur compte double | 0.115 | 0.121 | 31 | 0.61 (0.61 à 0.62) |
+| WPA, tueur seul | 0.112 | 0.141 | 32 | 0.61 (0.61 à 0.62) |
 | Kills + assistances − morts | 0.091 | 0.097 | 40 | 0.55 (0.55 à 0.56) |
 | Part des souls de l'équipe | 0.185 | 0.219 | 18 | 0.77 (0.77 à 0.77) |
 | Victoires | 0.009 | 0.009 | 430 | 0.08 (0.07 à 0.08) |
@@ -30,24 +30,24 @@ On prédit le vainqueur des **198,794 parties** jouées à partir du 2026-12-11.
 
 | Historique des joueurs | Gain de log loss (× 1 000) | IC 95 % | Gain de précision |
 |---|---|---|---|
-| WPA, tueur et assistants à égalité (règle du projet) | +10.47 | ± 0.63 | +1.72 pt |
-| WPA, le tueur compte double | +13.42 | ± 0.71 | +2.19 pt |
-| WPA, tueur seul | +17.65 | ± 0.81 | +2.82 pt |
-| Kills + assistances − morts | +16.40 | ± 0.78 | +2.66 pt |
-| Part des souls de l'équipe | +9.18 | ± 0.59 | +1.53 pt |
-| Victoires | +2.70 | ± 0.32 | +0.53 pt |
-| Victoires + WPA (règle du projet) | +10.65 | ± 0.64 | +1.74 pt |
-| Victoires + WPA (tueur seul) | +17.66 | ± 0.81 | +2.82 pt |
+| WPA, tueur et assistants à égalité (règle du projet) | +10.51 | ± 0.63 | +1.66 pt |
+| WPA, le tueur compte double | +13.43 | ± 0.71 | +2.14 pt |
+| WPA, tueur seul | +17.63 | ± 0.81 | +2.81 pt |
+| Kills + assistances − morts | +16.30 | ± 0.78 | +2.66 pt |
+| Part des souls de l'équipe | +9.22 | ± 0.59 | +1.47 pt |
+| Victoires | +2.69 | ± 0.32 | +0.45 pt |
+| Victoires + WPA (règle du projet) | +10.68 | ± 0.64 | +1.72 pt |
+| Victoires + WPA (tueur seul) | +17.64 | ± 0.81 | +2.83 pt |
 
 Les intervalles ci-dessus portent sur l'écart à la référence. Pour comparer deux mesures entre elles, l'écart est calculé partie par partie :
 
 | Écart de gain | Log loss (× 1 000) | IC 95 % |
 |---|---|---|
-| WPA, tueur seul − WPA, à égalité (projet) | +7.18 | ± 0.40 |
-| WPA, tueur compté double − WPA, à égalité (projet) | +2.95 | ± 0.13 |
-| WPA, tueur seul − Kills + assistances − morts | +1.25 | ± 0.59 |
-| WPA, tueur seul − Part des souls de l'équipe | +8.47 | ± 0.73 |
-| WPA, à égalité (projet) − Kills + assistances − morts | -5.93 | ± 0.50 |
+| WPA, tueur seul − WPA, à égalité (projet) | +7.12 | ± 0.40 |
+| WPA, tueur compté double − WPA, à égalité (projet) | +2.93 | ± 0.13 |
+| WPA, tueur seul − Kills + assistances − morts | +1.33 | ± 0.58 |
+| WPA, tueur seul − Part des souls de l'équipe | +8.41 | ± 0.73 |
+| WPA, à égalité (projet) − Kills + assistances − morts | -5.80 | ± 0.50 |
 
 ## 3. Quelle composante du WPA porte le signal ?
 
@@ -57,10 +57,10 @@ Les moyennes par joueur de la composante kills et assistances et de la composant
 
 | Composante | Fiabilité d'une partie | Gain de log loss (× 1 000) | IC 95 % | Gain de précision |
 |---|---|---|---|---|
-| Kills et assistances | 0.057 | +6.00 | ± 0.48 | +0.91 pt |
-| Morts | 0.112 | +0.91 | ± 0.19 | +0.15 pt |
-| Structures détruites | 0.089 | +3.13 | ± 0.35 | +0.49 pt |
-| Abandons | 0.042 | -0.02 | ± 0.01 | -0.00 pt |
-| WPA hors abandons | 0.109 | +10.50 | ± 0.63 | +1.74 pt |
+| Kills et assistances | 0.057 | +6.09 | ± 0.48 | +0.97 pt |
+| Morts | 0.113 | +0.92 | ± 0.19 | +0.14 pt |
+| Structures détruites | 0.087 | +3.08 | ± 0.35 | +0.44 pt |
+| Abandons | 0.042 | -0.02 | ± 0.01 | -0.01 pt |
+| WPA hors abandons | 0.109 | +10.53 | ± 0.63 | +1.65 pt |
 
-*Calcul : 55 s.*
+*Calcul : 2165 s.*

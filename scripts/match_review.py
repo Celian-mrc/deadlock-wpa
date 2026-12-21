@@ -38,6 +38,7 @@ import pyarrow as pa
 
 from build_tables import SILVER_SQL, build_states
 from compute_wpa import compute_probabilities, load_wpa_model, run_wpa
+from item_study import HERO_ITEM_TABLE, ITEM_TABLE, META_TABLE, MIN_HOLD_S
 from kill_contribution import CONTRIBUTION_SCORE, anchors, indexer, reconstruct_match
 from lake import PROJECT_ROOT, REFERENCE_DIR, data_dir, utf8_output
 from match_metadata import USER_AGENT
@@ -226,6 +227,25 @@ def _names(path: Path, key: str) -> dict[int, dict]:
         return {int(r[key]): r for r in csv.DictReader(f)}
 
 
+def item_values() -> tuple[dict, dict | None]:
+    """Valeur de chaque objet pour chaque héros (étude des objets, en proportion) et la période de l'étude.
+
+    Une paire jamais achetée pendant l'étude prend la valeur de l'objet tous héros confondus. Sans les tables
+    (étude pas encore lancée), aucune valeur : la page n'affiche pas la section.
+    """
+    if not (HERO_ITEM_TABLE.exists() and ITEM_TABLE.exists()):
+        return {}, None
+    values = {}
+    with open(ITEM_TABLE, encoding="utf-8") as f:
+        for r in csv.DictReader(f):
+            values[(None, int(r["item_id"]))] = float(r["wpa"]) / 100
+    with open(HERO_ITEM_TABLE, encoding="utf-8") as f:
+        for r in csv.DictReader(f):
+            values[(int(r["hero_id"]), int(r["item_id"]))] = float(r["wpa"]) / 100
+    meta = json.loads(META_TABLE.read_text(encoding="utf-8")) if META_TABLE.exists() else None
+    return values, meta
+
+
 def positions(mi: dict, duration: int) -> tuple[dict[int, dict], list[float]]:
     """Position et santé de chaque joueur à chaque seconde de jeu (trajectoires recalées, voir kill_contribution),
     sur une grille commune de 0 à MAP_SIZE. Renvoie aussi l'étendue de la carte en unités de jeu."""
@@ -262,6 +282,13 @@ def page_data(con, mi: dict, anonymous: bool) -> dict:
     badge = int(match[3] or 0)
     rank = f"{ranks.get(badge // 10, badge // 10)} {badge % 10}" if badge else None
 
+    values, study = item_values()
+
+    def value_of(hero_id: int, item_id: int, t: int, sold: int | None) -> float | None:
+        if sold is not None and sold - t < MIN_HOLD_S:  # annulé ou absorbé aussitôt : pas un choix
+            return None
+        return values.get((hero_id, item_id), values.get((None, item_id)))
+
     players = []
     for slot, team, hero_id, kills, deaths, assists, net_worth, abandon in con.execute("""
             SELECT player_slot, team, hero_id, final_kills, final_deaths, final_assists, final_net_worth, abandon_time_s
@@ -274,7 +301,7 @@ def page_data(con, mi: dict, anonymous: bool) -> dict:
             "slot": slot, "team": int(team[-1]), "hero": heroes.get(hero_id, f"Héros {hero_id}"),
             "kills": kills, "deaths": deaths, "assists": assists, "net_worth": net_worth, "abandon_t": abandon,
             "snapshots": [list(s) for s in snaps],
-            "items": [[t, item_id, sold] for t, item_id, sold in bought]})
+            "items": [[t, item_id, sold, value_of(hero_id, item_id, t, sold)] for t, item_id, sold in bought]})
     used = {i[1] for p in players for i in p["items"]}
     items = {str(i): {"name": items_ref[i]["name"], "tier": int(items_ref[i]["tier"] or 0),
                       "slot": items_ref[i]["slot"], "cost": int(items_ref[i]["cost"] or 0)}
@@ -318,7 +345,7 @@ def page_data(con, mi: dict, anonymous: bool) -> dict:
                   "date": None if anonymous else match[1].astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
                   "duration": int(match[2]), "end_t": end_t, "team0_won": team0_won, "rank": rank,
                   "draft_wp": draft},
-        "players": players, "items": items, "deaths": deaths, "objectives": objectives, "bosses": bosses,
+        "players": players, "items": items, "item_study": study, "deaths": deaths, "objectives": objectives, "bosses": bosses,
         "events": events, "contributions": contributions, "credits": credits, "wp": wp,
         "paths": {str(k): v for k, v in paths.items()}, "extent": extent,
         "generated": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),

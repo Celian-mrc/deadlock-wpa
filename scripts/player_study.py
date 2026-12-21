@@ -135,8 +135,10 @@ JOIN wpa_wp w ON w.match_id = s.match_id AND w.t = 0
 def collect_day(db_path: str, day: str) -> tuple[int, int]:
     """Calcule le WPA d'un jour et l'ajoute aux tables de l'étude. Renvoie (matchs, états)."""
     model = load_wpa_model()
-    # Hors d'un terminal interactif, DuckDB écrirait ses barres de progression dans le journal.
-    with duckdb.connect(db_path, config={"enable_progress_bar": False}) as con:
+    with duckdb.connect(db_path) as con:
+        # Hors d'un terminal interactif, DuckDB écrirait ses barres de progression dans le journal. Réglé après
+        # l'ouverture : passé en option de connexion, DuckDB 1.5 le refuse parfois (« global option »).
+        con.execute("SET enable_progress_bar = false")
         n_states = run_wpa(con, model, [day], verbose=False)
         # Les tables prennent le schéma des requêtes, qui lisent les tables wpa_* du calcul.
         con.execute(f"CREATE TABLE IF NOT EXISTS etude_parties AS {PLAYER_MATCH_SQL} LIMIT 0")
