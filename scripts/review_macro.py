@@ -24,18 +24,22 @@ NEUTRAL_WINDOW_S = 15     # ... pendant les 15 secondes qui précèdent la prise
 FRONT_SCALE = 8000.0      # ligne de front ramenée à [-1, 1] : ±8 000 unités, la hauteur des bases
 MIN_FIGHTS = 3            # participation aux combats jugée sur au moins 3 combats d'au moins 2 kills
 
-# Seuils des notes de coach.
-AIM_GAP = 0.05            # précision à 5 points ou plus de la médiane du héros
+# Seuils des notes de coach. Ceux des notes sans démo sont réglés par notes_study.py (docs/etude-notes.md) : chaque
+# note se déclenche pour un joueur sur dix environ, sur 23 844 joueurs-parties.
+AIM_GAP = 0.08            # précision à 8 points ou plus de la médiane du héros
 ABILITY_LOW, ABILITY_HIGH = 0.5, 0.75
 ABILITY_MIN_CASTS = 6
-SPIKE_EARLY_S, SPIKE_LATE_S = 120, 180
-ABSENT_SHARE = 0.4        # absent (vivant, ailleurs) d'au moins 40 % des combats de l'équipe
-PRESENT_SHARE = 0.8
-DEAD_SHARE = 0.15         # mort au moins 15 % de la partie
+FARM_HIGH, FARM_LOW = 0.20, -0.12  # souls 20 % au-dessus ou 12 % en dessous de la médiane du héros au même rang
+SPIKE_EARLY_S, SPIKE_LATE_S = 300, 300  # premier objet de palier 4 : 5 minutes d'avance ou de retard
+PRESENT_SHARE = 0.8       # présent à au moins 80 % des combats de l'équipe
+DEAD_SHARE = 0.18         # mort au moins 18 % de la partie
 LOST_SHARE = 0.08         # souls perdues à la mort : au moins 8 % du net worth final
-LANE_GAP = 1000           # voie gagnée ou perdue : au moins 1 000 souls d'écart à 10 minutes
-MIN_DEATHS_NOTE = 2       # morts isolées, trop avancées, avant un objectif… : à partir de 2
-MIN_GANKS_NOTE = 2        # ganks réussis ou ratés : à partir de 2
+LANE_GAP = 2500           # voie gagnée ou perdue : au moins 2 500 souls d'écart à 10 minutes
+MULTIKILL_MIN = 3         # triple kill ou plus
+ISOLATED_MIN, ISOLATED_SHARE = 3, 0.4  # au moins 3 morts isolées, et au moins 40 % des morts
+OBJECTIVE_DEATHS_MIN = 3  # au moins 3 morts suivies d'un objectif perdu
+MIN_DEATHS_NOTE = 2       # notes de la démo : morts avec l'ulti prêt, devant sa vague
+MIN_GANKS_NOTE = 2        # ganks gagnés : à partir de 2
 
 
 def interpolate(snaps: list[tuple], t: float) -> float | None:
@@ -267,10 +271,57 @@ def ganks(players: list[dict], moments: dict, paths: dict, lanes: list[dict]) ->
     return out
 
 
+def player_measures(players: list[dict], moments: dict, econ: dict, attend: dict, lanes10: list[dict],
+                    precision: dict, end_t: int, gank_list: list[dict] | None = None) -> dict[str, dict]:
+    """Mesures brutes derrière les notes de coach qui ne demandent pas la démo, pour chaque joueur (None quand la
+    mesure ne s'applique pas). Mêmes définitions que notes() ; notes_study.py s'en sert pour éprouver les seuils."""
+    team_of = {p["slot"]: p["team"] for p in players}
+    out = {}
+    for p in players:
+        s, key = p["slot"], str(p["slot"])
+        aim = (moments.get("aim") or {}).get(key) or {}
+        ref = precision.get(str(p["hero_id"])) if precision else None
+        my_deaths = [k for k in moments.get("kills") or [] if k["victim"] == s]
+        hl = [h for h in moments.get("highlights") or [] if h["slot"] == s]
+        mine = [g for g in gank_list or [] if s in g["rotators"]]
+        e = econ.get(key) or {}
+        farm = e.get("farm") or {}
+        mark = farm.get("20") or farm.get("10")
+        a = attend.get(key) or {}
+        lane_gap = None
+        for lane in lanes10:
+            team = team_of[s]
+            if s in lane["players"][team] and None not in lane["souls"]:
+                lane_gap = lane["souls"][team] - lane["souls"][1 - team]
+        enough = a.get("fights", 0) >= MIN_FIGHTS
+        out[key] = {
+            "aim_gap": aim["hit"] / aim["shots"] - ref["median"] if aim.get("shots") and ref else None,
+            "multikill": max((h["count"] for h in hl if h["kind"] == "multikill"), default=0),
+            "deaths": len(my_deaths),
+            "isolated": sum(1 for k in my_deaths if k.get("ally_distance") is None or k["ally_distance"] > 3000),
+            "lost_soon": sum(1 for k in my_deaths if k.get("lost_soon")),
+            "ganks": len(mine),
+            "ganks_won": sum(1 for g in mine if g["kills"] > g["deaths"]),
+            "ganks_lost": sum(1 for g in mine if g["deaths"] > g["kills"]),
+            # Farm : la note juge la marque de 20 minutes, sinon celle de 10. Position dans la moitié centrale du héros
+            # à ce rang : 0 au premier quartile, 1 au troisième ; la note se déclenche à 0 ou moins, 1 ou plus.
+            "farm_minute": 20 if farm.get("20") else 10 if farm.get("10") else None,
+            "farm_ratio": mark["souls"] / mark["median"] - 1 if mark else None,
+            "farm_pos": (mark["souls"] - mark["q1"]) / (mark["q3"] - mark["q1"]) if mark and mark["q3"] > mark["q1"] else None,
+            "t4_gap": e["first_t4"] - e["ref_t4"] if e.get("first_t4") and e.get("ref_t4") else None,
+            "lost_share": e["lost"] / e["net_worth"] if e.get("net_worth") else None,
+            "dead_share": e.get("dead_s", 0) / end_t if end_t else None,
+            "away_share": a["away"] / a["fights"] if enough else None,
+            "present_share": a["present"] / a["fights"] if enough else None,
+            "lane_gap": lane_gap,
+        }
+    return out
+
+
 def notes(players: list[dict], moments: dict, econ: dict, attend: dict, lanes10: list[dict], precision: dict,
-          end_t: int, gank_list: list[dict] | None = None) -> dict[str, dict]:
+          end_t: int, gank_list: list[dict] | None = None, limit: int | None = 3) -> dict[str, dict]:
     """Points forts et points à corriger de chaque joueur : [code, valeur de tri, paramètres]. La page les écrit.
-    Au plus 3 de chaque, les plus marqués d'abord."""
+    Au plus `limit` de chaque (3 dans la page ; None : toutes), les plus marqués d'abord."""
     team_of = {p["slot"]: p["team"] for p in players}
     out = {}
     for p in players:
@@ -303,8 +354,8 @@ def notes(players: list[dict], moments: dict, econ: dict, attend: dict, lanes10:
         if wasted:
             bad.append(["ult_wasted", 0.1 * len(wasted) + 0.05, {"count": len(wasted), "t": wasted[0]["t"], "ability": wasted[0]["ability"]}])
         multi = [h for h in hl if h["kind"] == "multikill"]
-        if multi:
-            top = max(multi, key=lambda h: h["count"])
+        top = max(multi, key=lambda h: h["count"], default=None)
+        if top and top["count"] >= MULTIKILL_MIN:
             good.append(["multikill", 0.1 * top["count"], {"count": top["count"], "t": top["t"]}])
         held = [f for f in moments.get("fights") or [] if (f.get("stats") or {}).get(key, {}).get("ult") == "held"
                 and f["deaths"][team_of[s]] > f["deaths"][1 - team_of[s]]]
@@ -312,7 +363,7 @@ def notes(players: list[dict], moments: dict, econ: dict, attend: dict, lanes10:
             bad.append(["ult_held", 0.15 * len(held), {"count": len(held), "t": held[0]["start"]}])
         my_deaths = [k for k in moments.get("kills") or [] if k["victim"] == s]
         isolated = [k for k in my_deaths if k.get("ally_distance") is None or k["ally_distance"] > 3000]
-        if len(isolated) >= MIN_DEATHS_NOTE:
+        if len(isolated) >= ISOLATED_MIN and len(isolated) >= ISOLATED_SHARE * len(my_deaths):
             bad.append(["isolated_deaths", 0.08 * len(isolated), {"count": len(isolated), "deaths": len(my_deaths), "t": isolated[0]["t"]}])
         ult_deaths = [k for k in my_deaths if k.get("ult_ready")]
         if len(ult_deaths) >= MIN_DEATHS_NOTE:
@@ -321,7 +372,7 @@ def notes(players: list[dict], moments: dict, econ: dict, attend: dict, lanes10:
         if len(ahead) >= MIN_DEATHS_NOTE:
             bad.append(["overextended", 0.08 * len(ahead), {"count": len(ahead), "deaths": len(my_deaths), "t": ahead[0]["t"]}])
         costly = [k for k in my_deaths if k.get("lost_soon")]
-        if len(costly) >= MIN_DEATHS_NOTE:
+        if len(costly) >= OBJECTIVE_DEATHS_MIN:
             kinds = sorted({kind for k in costly for t, kind in k["lost_while_dead"] if t - k["t"] <= OBJECTIVE_SOON_S})
             bad.append(["objective_while_dead", 0.06 * len(costly),
                         {"count": len(costly), "deaths": len(my_deaths), "kinds": kinds, "t": costly[0]["t"]}])
@@ -332,22 +383,19 @@ def notes(players: list[dict], moments: dict, econ: dict, attend: dict, lanes10:
                          {"count": len(saved), "t": top["t"], "risk": top["risk"], "target": top["target"]}])
         mine = [g for g in gank_list or [] if s in g["rotators"]]
         won = [g for g in mine if g["kills"] > g["deaths"]]
-        lost = [g for g in mine if g["deaths"] > g["kills"]]
         if len(won) >= MIN_GANKS_NOTE:
             good.append(["ganks_won", 0.1 * len(won), {"count": len(won), "total": len(mine), "t": won[0]["t"],
                                                        "kills": sum(g["kills"] for g in won)}])
-        if len(lost) >= MIN_GANKS_NOTE:
-            bad.append(["ganks_lost", 0.1 * len(lost), {"count": len(lost), "total": len(mine), "t": lost[0]["t"]}])
         e = econ.get(key) or {}
         farm = e.get("farm") or {}
         mark = farm.get("20") or farm.get("10")
         if mark:
             minute = 20 if "20" in farm else 10
             ratio = mark["souls"] / mark["median"] - 1
-            if mark["souls"] >= mark["q3"]:
-                good.append(["farm_high", ratio, {"minute": minute, **mark}])
-            elif mark["souls"] <= mark["q1"]:
-                bad.append(["farm_low", -ratio, {"minute": minute, **mark}])
+            if ratio >= FARM_HIGH:
+                good.append(["farm_high", ratio, {"minute": minute, "ratio": ratio, **mark}])
+            elif ratio <= FARM_LOW:
+                bad.append(["farm_low", -ratio, {"minute": minute, "ratio": ratio, **mark}])
         if e.get("first_t4") and e.get("ref_t4"):
             d = e["first_t4"] - e["ref_t4"]
             if d <= -SPIKE_EARLY_S:
@@ -359,10 +407,10 @@ def notes(players: list[dict], moments: dict, econ: dict, attend: dict, lanes10:
         if end_t and e.get("dead_s", 0) / end_t >= DEAD_SHARE:
             bad.append(["dead_time", e["dead_s"] / end_t, {"dead_s": e["dead_s"], "share": e["dead_s"] / end_t}])
         a = attend.get(key) or {}
+        # Absent des combats : pas de note. Les équipes de ces joueurs ne gagnent pas moins que prévu
+        # (docs/etude-notes.md) ; la page le montre dans le tableau d'économie, sans jugement.
         if a.get("fights", 0) >= MIN_FIGHTS:
-            if a["away"] / a["fights"] >= ABSENT_SHARE:
-                bad.append(["absent_fights", a["away"] / a["fights"], {"away": a["away"], "fights": a["fights"]}])
-            elif a["present"] / a["fights"] >= PRESENT_SHARE:
+            if a["present"] / a["fights"] >= PRESENT_SHARE:
                 good.append(["present_fights", a["present"] / a["fights"] - 0.5, {"present": a["present"], "fights": a["fights"]}])
         for lane in lanes10:
             team = team_of[s]
@@ -373,7 +421,7 @@ def notes(players: list[dict], moments: dict, econ: dict, attend: dict, lanes10:
                 good.append(["lane_won", gap / 5000, {"lane": lane["lane"], "gap": gap}])
             elif gap <= -LANE_GAP:
                 bad.append(["lane_lost", -gap / 5000, {"lane": lane["lane"], "gap": gap}])
-        out[key] = {"good": sorted(good, key=lambda n: -n[1])[:3], "bad": sorted(bad, key=lambda n: -n[1])[:3]}
+        out[key] = {"good": sorted(good, key=lambda n: -n[1])[:limit], "bad": sorted(bad, key=lambda n: -n[1])[:limit]}
     return out
 
 

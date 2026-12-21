@@ -526,7 +526,7 @@ select { font: inherit; color: inherit; background: var(--card); border: 1px sol
     <p><strong>Method.</strong> Win probability comes from the Deadlock WPA model: draft, ranks and game state, including each hero's souls. Items are not part of it; their value is measured separately, in the purchases list. The model is evaluated at the start, then just before and just after each timed event, and the change at an event is credited to it. A kill's change is shared between the killer and their teammates by their part in the fatal fight: damage, healing and crowd control, rebuilt second by second from Valve's match metadata. A destroyed structure is shared by objective damage.</p>
     <p><strong>Moments.</strong> A fight groups kills that follow each other within 15 seconds and 4,000 units; its value is the sum of their changes. <span id="method-demo"></span> A death is called isolated when no living ally is within 3,000 units; the assist range is about 2,300. A death is ahead of the wave when it happens in a lane, at least 1,500 units past the most advanced trooper of the hero's own wave, on the enemy half of the map (match replay). An objective counts as lost after a death when the opponents take it within 30 seconds, while the hero is still dead. <span id="method-saves"></span></p>
     <p><strong>Aim.</strong> Accuracy, shots that hit a hero and headshots come from Valve's counters and are compared with the median of the same hero over 3,967 ranked matches. In a fight, bullets on heroes come from the replay, matched to Valve's total for each player, and bullets fired are estimated from the magazine level recorded in the replay. An ability counts as landed when the cast touches at least one opponent; only the ultimate and abilities that damage heroes in most matches count, and traps or summons whose effect comes later are left out.</p>
-    <p><strong>Coach summary and macro.</strong> Phases are fixed: laning to 10 minutes, mid game to 25, late game after. The game turns in the five minutes where the winner gained the most win probability. Lanes at 10 minutes compare the souls of each lane's starting players. Farm and first tier 4 item are compared with the same hero in ranked matches of the same average rank (362,098 matches); souls by source, souls lost on death and statue buffs come from Valve's counters. Lane control is, for each minute, where the waves met: the midpoint between the most advanced troopers of each team, from the match replay; a wave past a Guardian is shown darker. A gank is a fight in a lane before 10 minutes joined by at least one hero from another lane, from the starting lanes; a fight with no kill is not seen. A lane is the band within 1,000 units of its zipline: 47 of the 51 neutral camps fall outside it, and laners stay inside it 87 % of the time early on. Each cell of a hero's row is the zone where they spent most of that minute; the percentages are shares of the whole match, from a position every 3 seconds, so short trips count. The jungle is split by the half of the map it lies in, and the centre counts with the blue lane, which crosses it. Notes flag clear gaps only: accuracy 5 points from the hero median, abilities under 50 % or over 75 % on at least 6 casts, farm in the bottom or top quarter, first tier 4 item 3 minutes late or 2 minutes early, absent from 40 % of team fights, dead 15 % of the match, two deaths or more isolated, ahead of the wave or followed by a lost objective, two ganks or more won or lost, souls lost on death over 8 % of net worth, a lane 1,000 souls behind or ahead. They are leads for a review, not verdicts.</p>
+    <p><strong>Coach summary and macro.</strong> Phases are fixed: laning to 10 minutes, mid game to 25, late game after. The game turns in the five minutes where the winner gained the most win probability. Lanes at 10 minutes compare the souls of each lane's starting players. Farm and first tier 4 item are compared with the same hero in ranked matches of the same average rank (362,098 matches); souls by source, souls lost on death and statue buffs come from Valve's counters. Lane control is, for each minute, where the waves met: the midpoint between the most advanced troopers of each team, from the match replay; a wave past a Guardian is shown darker. A gank is a fight in a lane before 10 minutes joined by at least one hero from another lane, from the starting lanes; a fight with no kill is not seen. A lane is the band within 1,000 units of its zipline: 47 of the 51 neutral camps fall outside it, and laners stay inside it 87 % of the time early on. Each cell of a hero's row is the zone where they spent most of that minute; the percentages are shares of the whole match, from a position every 3 seconds, so short trips count. The jungle is split by the half of the map it lies in, and the centre counts with the blue lane, which crosses it. Notes flag clear gaps only. Without the replay, thresholds were set on 23,844 players of 1,987 ranked matches so that each note fires for about one player in ten (docs/etude-notes.md): accuracy 8 points from the hero median, farm 20 % above or 12 % below the hero median at this rank, first tier 4 item 5 minutes early or late, dead 18 % of the match, three isolated deaths making 40 % of deaths, three deaths followed by a lost objective, souls lost on death over 8 % of net worth, a lane 2,500 souls behind or ahead at 10 minutes, a triple kill, two ganks won, present at 80 % of team fights. Being away from team fights is shown but not flagged: those players' teams win as often as predicted. With the replay: abilities under 50 % or over 75 % on at least 6 casts, two deaths or more with the ultimate ready or ahead of the wave, every save. They are leads for a review, not verdicts.</p>
     <p><strong>Limits.</strong> The economy is only known at Valve's snapshots, every 3 to 5 minutes. Shields given to allies and saves are not credited. WPA measures an association, not a causal effect. <span id="generated"></span></p>
   </div>
 </main>
@@ -1705,14 +1705,12 @@ const DATA = /*__REVIEW_DATA__*/null;
     saves: (q) => q.count > 1 ? `Saved allies ${q.count} times; the closest call: ${hero(q.target)}, ${pct(q.risk, 0)} risk of dying`
       : `Saved ${hero(q.target)}, who had a ${pct(q.risk, 0)} risk of dying within 10 s`,
     ganks_won: (q) => `${q.count} of ${plural(q.total, "gank", "ganks")} before 10:00 won, ${plural(q.kills, "kill", "kills")}`,
-    ganks_lost: (q) => `${q.count} of ${plural(q.total, "gank", "ganks")} before 10:00 lost more heroes than they killed`,
-    farm_high: (q) => `${fmtInt(q.souls)} souls at ${q.minute} minutes, in the top quarter for this hero (median ${fmtInt(q.median)})`,
-    farm_low: (q) => `${fmtInt(q.souls)} souls at ${q.minute} minutes, in the bottom quarter for this hero (median ${fmtInt(q.median)})`,
+    farm_high: (q) => `${fmtInt(q.souls)} souls at ${q.minute} minutes, ${pct(q.ratio, 0)} above the median for this hero at this rank (${fmtInt(q.median)})`,
+    farm_low: (q) => `${fmtInt(q.souls)} souls at ${q.minute} minutes, ${pct(-q.ratio, 0)} below the median for this hero at this rank (${fmtInt(q.median)})`,
     spike_early: (q) => `First tier 4 item at ${mmss(q.t)}, ${dur(q.median - q.t)} earlier than usual for this hero`,
     spike_late: (q) => `First tier 4 item at ${mmss(q.t)}, ${dur(q.t - q.median)} later than usual for this hero`,
     souls_lost: (q) => `${fmtInt(q.lost)} souls lost on death, ${pct(q.lost / q.net_worth, 0)} of the final net worth`,
     dead_time: (q) => `Dead for ${dur(q.dead_s)}, ${pct(q.share, 0)} of the match`,
-    absent_fights: (q) => `Elsewhere, alive, during ${q.away} of ${q.fights} team fights`,
     present_fights: (q) => `In ${q.present} of ${q.fights} team fights`,
     lane_won: (q) => `${LANE_LABEL[q.lane]} ahead at 10 minutes: ${signed(q.gap)} souls`,
     lane_lost: (q) => `${LANE_LABEL[q.lane]} behind at 10 minutes: ${signed(q.gap)} souls`,
@@ -1820,7 +1818,7 @@ const DATA = /*__REVIEW_DATA__*/null;
       items.push(["urn", `Farm against the same hero at this rank: ${hi[0].hero} the best (${pc(hi[1])}), ${lo[0].hero} the lowest (${pc(lo[1])}).`]);
     }
     const absent = DATA.players.filter((p) => p.team === me).map((p) => [p, X_.attendance[String(p.slot)]])
-      .filter(([, a]) => a && a.fights >= 3 && a.away / a.fights >= 0.4).sort((a, b) => b[1].away - a[1].away);
+      .filter(([, a]) => a && a.fights >= 3 && a.away / a.fights >= 0.5).sort((a, b) => b[1].away - a[1].away);
     if (absent.length) items.push(["death", `${absent[0][0].hero} was elsewhere, alive, during ${absent[0][1].away} of ${absent[0][1].fights} team fights.`]);
     for (const [g, text] of items) box.append(el("li", {}, [icon(g), el("span", { text })]));
   }
@@ -1935,7 +1933,8 @@ const DATA = /*__REVIEW_DATA__*/null;
       const farmCell = (m) => {
         const f = e.farm[String(m)];
         if (!f) return el("td", { text: "—" });
-        const cls = f.souls <= f.q1 ? "lowv" : f.souls >= f.q3 ? "highv" : null;
+        const ratio = f.souls / f.median - 1;  // same thresholds as the coach notes (docs/etude-notes.md)
+        const cls = ratio <= -0.12 ? "lowv" : ratio >= 0.2 ? "highv" : null;
         return el("td", { class: cls, title: `${p.hero} at this rank: median ${fmtInt(f.median)}, middle half ${fmtInt(f.q1)} to ${fmtInt(f.q3)}` },
           [fmtInt(f.souls), el("small", { text: `${f.souls >= f.median ? "+" : "\u2212"}${Math.abs(Math.round(100 * (f.souls / f.median - 1)))}%` })]);
       };
@@ -1946,14 +1945,14 @@ const DATA = /*__REVIEW_DATA__*/null;
       let t4 = el("td", { text: "—" });
       if (e.first_t4 != null) {
         const diff = e.ref_t4 != null ? e.first_t4 - e.ref_t4 : null;
-        t4 = el("td", { class: diff == null ? null : diff <= -120 ? "highv" : diff >= 180 ? "lowv" : null, title: e.ref_t4 != null ? `Usual for ${p.hero} at this rank: ${mmss(e.ref_t4)}` : null },
+        t4 = el("td", { class: diff == null ? null : diff <= -300 ? "highv" : diff >= 300 ? "lowv" : null, title: e.ref_t4 != null ? `Usual for ${p.hero} at this rank: ${mmss(e.ref_t4)}` : null },
           [mmss(e.first_t4), diff == null ? null : el("small", { text: `${diff <= 0 ? "\u2212" : "+"}${dur(diff)}` })]);
       }
       table.append(el("tr", { class: i === 6 ? "sep" : null }, [
         el("td", {}, el("span", { class: "who" }, [heroIcon(p.slot), p.hero])), farmCell(10), farmCell(20), srcCell,
         el("td", { class: e.net_worth && e.lost / e.net_worth >= 0.08 ? "lowv" : null, text: fmtInt(e.lost) }),
-        el("td", { class: END && e.dead_s / END >= 0.15 ? "lowv" : null, text: dur(e.dead_s) }), t4,
-        el("td", { class: a && a.fights >= 3 && a.away / a.fights >= 0.4 ? "lowv" : null, text: a && a.fights ? `${a.present} of ${a.fights}` : "—" })]));
+        el("td", { class: END && e.dead_s / END >= 0.18 ? "lowv" : null, text: dur(e.dead_s) }), t4,
+        el("td", { text: a && a.fights ? `${a.present} of ${a.fights}` : "—" })]));
     });
   }
   function renderGanks() {

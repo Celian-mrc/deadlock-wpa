@@ -104,19 +104,21 @@ def test_notes():
     econ = {"1": {"farm": {"20": {"souls": 15000, "median": 18000, "q1": 16500, "q3": 19500}}, "first_t4": 1700,
                   "ref_t4": 1400, "lost": 100, "net_worth": 20000, "dead_s": 60}}
     attend = {"1": {"fights": 5, "present": 2, "dead": 0, "away": 3, "missed": [1, 2, 3]}}
-    lanes10 = [{"lane": "jaune", "players": [[1, 2], [7, 8]], "souls": [10000, 12000]}]
+    lanes10 = [{"lane": "jaune", "players": [[1, 2], [7, 8]], "souls": [10000, 13000]}]
     pair = PLAYERS[:1] + PLAYERS[6:7]
     out = rx.notes(pair, moments, econ, attend, lanes10, {"101": {"median": 0.55}}, 1800)
-    # Les trois plus marquées : absent de 3 combats sur 5 (0,6), premier palier 4 en retard de 5 min (0,5),
-    # voie perdue de 2 000 souls (0,4).
-    assert [n[0] for n in out["1"]["bad"]] == ["absent_fights", "spike_late", "lane_lost"] and out["1"]["good"] == []
+    # Les trois plus marquées : voie perdue de 3 000 souls (0,6), premier palier 4 en retard de 5 min (0,5),
+    # capacité ratée (0,25). Absent de 3 combats sur 5 : pas de note (docs/etude-notes.md). Farm 17 % sous la
+    # médiane (0,17) : quatrième.
+    assert [n[0] for n in out["1"]["bad"]] == ["lane_lost", "spike_late", "ability_low"] and out["1"]["good"] == []
+    assert "farm_low" in [n[0] for n in rx.notes(pair, moments, econ, attend, lanes10, {}, 1800, limit=None)["1"]["bad"]]
     # Sans ces trois-là : capacité ratée (3 sur 10), morts avec l'ulti prêt (2), puis à égalité l'ulti dans le vide
     # et l'ulti gardé (0,15) : le premier détecté passe devant. La précision (10 points sous la médiane) vient après.
     calm_econ = {"1": {"farm": {}, "lost": 0, "net_worth": 20000, "dead_s": 0}}
     out = rx.notes(pair, moments, calm_econ, {}, [], {"101": {"median": 0.55}}, 1800)
     weights = [(n[0], round(n[1], 3)) for n in out["1"]["bad"]]
     assert weights == [("ability_low", 0.25), ("died_with_ult", 0.16), ("ult_wasted", 0.15)]
-    # Une seule mort isolée ne suffit pas (seuil : 2), la précision à 10 points sous la médiane si.
+    # Une seule mort isolée ne suffit pas (seuil : 3), la précision à 10 points sous la médiane si (seuil : 8).
     moments["aim"]["1"]["abilities"] = []
     moments["kills"] = moments["kills"][:1]
     moments["fights"] = []
@@ -145,13 +147,13 @@ def test_ganks_before_ten_minutes():
 
 def test_notes_deaths_saves_and_ganks():
     kills = [{"t": t, "victim": 1, "killer": 7, "assisters": [], "ally_distance": 500, "ult_ready": False,
-              "overextended": True, "lost_soon": True, "lost_while_dead": [[t + 5, "tier1"]]} for t in (300, 500)]
+              "overextended": True, "lost_soon": True, "lost_while_dead": [[t + 5, "tier1"]]} for t in (300, 500, 700)]
     moments = {"kills": kills, "fights": [], "highlights": [
         {"kind": "sauvetage", "t": 700, "slot": 1, "target": 2, "ability": 5, "risk": 0.4}], "aim": {}}
     ganks = [{"t": 200, "rotators": [1], "kills": 2, "deaths": 0}, {"t": 400, "rotators": [1], "kills": 1, "deaths": 0}]
     out = rx.notes(PLAYERS, moments, {}, {}, [], {}, 1800, ganks)["1"]
     bad = {code: q for code, _, q in out["bad"]}
     good = {code: q for code, _, q in out["good"]}
-    assert bad["overextended"]["count"] == 2 and bad["objective_while_dead"]["kinds"] == ["tier1"]
+    assert bad["overextended"]["count"] == 3 and bad["objective_while_dead"]["kinds"] == ["tier1"]
     assert good["saves"] == {"count": 1, "t": 700, "risk": 0.4, "target": 2}
     assert good["ganks_won"]["count"] == 2 and good["ganks_won"]["kills"] == 3

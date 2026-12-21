@@ -61,6 +61,33 @@ def test_decodage_des_metadonnees(tmp_path):
     assert mi["damage_matrix"]["source_details"] == {"stat_type": [0, 6], "source_name": ["Bullet", "x_Stun"]}
 
 
+def test_decodage_des_champs_de_la_revue(tmp_path):
+    # Objets, relevés avec sources de souls, bonus des statues (flottants « packed », booléen, texte), rang, voie,
+    # objectifs et Mid-Boss : ce que lit la page de revue, décodé comme le JSON de deadlock-api.
+    stats = field(1, 180) + field(2, 4200) + field(40, field(1, 6) + field(4, 75)) + field(45, 300)
+    buff = field(1, "spirit") + field(2, 4) + field(3, 1) + packed(4, [120, 480]) \
+        + field(5, struct.pack("<2f", 1.5, 2.5))
+    player = field(2, 3) + field(4, field(1, 50) + field(2, 777) + field(4, 300)) + field(5, stats) + field(11, 9000) \
+        + field(17, 4) + field(23, 0) + field(30, buff) + field(32, field(1, 53))
+    info = field(4, player) + field(10, 1) + field(11, field(2, 600) + field(9, 1) + field(10, 1)) \
+        + field(19, field(1, 0) + field(2, 1) + field(3, 1200))
+    f = tmp_path / "partie.meta.raw"
+    f.write_bytes(zstandard.ZstdCompressor().compress(field(2, field(2, info))))
+    mi = load_raw(f)
+    p = mi["players"][0]
+    assert p["items"][0] == {"game_time_s": 50, "item_id": 777, "upgrade_id": 0, "sold_time_s": 300, "flags": 0,
+                             "imbued_ability_id": 0, "upgrade_info": 0}
+    assert p["stats"][0]["net_worth"] == 4200 and p["stats"][0]["teammate_healing"] == 300
+    assert p["stats"][0]["gold_sources"] == [{"source": 6, "kills": 0, "damage": 0, "gold": 75, "gold_orbs": 0}]
+    assert (p["net_worth"], p["assigned_lane"], p["player_rank_data"]) == (9000, 4, {"initial_display_rank": 53})
+    b = p["power_up_buffs"][0]
+    assert (b["type"], b["value"], b["is_permanent"], b["pickup_times_s"]) == ("spirit", 4, True, [120, 480])
+    assert b["pickup_stat_values"] == pytest.approx([1.5, 2.5])
+    assert mi["match_mode"] == 1 and mi["objectives"][0]["destroyed_time_s"] == 600
+    assert mi["objectives"][0]["team_objective_id"] == 1 and mi["objectives"][0]["team"] == 1
+    assert mi["mid_boss"] == [{"team_killed": 0, "team_claimed": 1, "destroyed_time_s": 1200}]
+
+
 # --- Partie fictive ----------------------------------------------------------------------------------
 
 def make_match() -> dict:

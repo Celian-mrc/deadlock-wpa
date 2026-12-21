@@ -9,8 +9,10 @@ Le data lake ne garde qu'une table par joueur. Le fichier de métadonnées de ch
 deadlock-api sert ce fichier partie par partie (`/v1/matches/{id}/metadata/raw`). Malgré son extension, il est
 compressé en zstd (bzip2 pour les plus anciens). Il contient un message `CMsgMatchMetaData` qui enveloppe
 `CMsgMatchMetaDataContents`. Plutôt que de générer du code protobuf, on décode ici le format binaire en Python
-pur, limité aux champs utiles (numéros de champs de citadel_gcmessages_common.proto, GameTracking-Deadlock
-commit f01138f). Le dictionnaire obtenu a la même forme que le JSON de `/v1/matches/{id}/metadata`.
+pur, limité aux champs utiles (numéros de champs de citadel_gcmessages_common.proto, GameTracking-Deadlock).
+Le dictionnaire obtenu a la même forme que le JSON de `/v1/matches/{id}/metadata`, pour les champs que lisent les
+études et la page de revue (objectifs, Mid-Boss, objets, relevés de chaque joueur, bonus des statues, rang…) : la
+revue d'une partie peut ainsi se construire depuis un fichier téléchargé, sans l'API JSON.
 
 Usage :
     python scripts/match_metadata.py --ids data/partage/match_ids.txt   # télécharge dans data/metadata/
@@ -37,21 +39,52 @@ DELAY_S = 1.5  # pause entre deux requêtes : l'API est gratuite
 SCHEMA = {
     "MetaData": {1: ("version", "uint", False), 2: ("match_details", "bytes", False), 3: ("match_id", "uint", False)},
     "Contents": {2: ("match_info", "MatchInfo", False)},
-    "MatchInfo": {1: ("duration_s", "uint", False), 3: ("winning_team", "uint", False),
-                  4: ("players", "Players", True), 5: ("start_time", "uint", False), 6: ("match_id", "uint", False),
-                  12: ("match_paths", "PathsData", False), 13: ("damage_matrix", "DamageMatrix", False)},
+    "MatchInfo": {1: ("duration_s", "uint", False), 2: ("match_outcome", "uint", False),
+                  3: ("winning_team", "uint", False), 4: ("players", "Players", True), 5: ("start_time", "uint", False),
+                  6: ("match_id", "uint", False), 9: ("game_mode", "uint", False), 10: ("match_mode", "uint", False),
+                  11: ("objectives", "Objective", True), 12: ("match_paths", "PathsData", False),
+                  13: ("damage_matrix", "DamageMatrix", False), 19: ("mid_boss", "MidBoss", True),
+                  23: ("average_badge_team0", "uint", False), 24: ("average_badge_team1", "uint", False),
+                  25: ("game_mode_version", "uint", False)},
     "Players": {1: ("account_id", "uint", False), 2: ("player_slot", "uint", False),
-                3: ("death_details", "Deaths", True), 5: ("stats", "PlayerStats", True), 6: ("team", "uint", False),
-                8: ("kills", "uint", False), 9: ("deaths", "uint", False), 10: ("assists", "uint", False),
-                12: ("hero_id", "uint", False)},
+                3: ("death_details", "Deaths", True), 4: ("items", "Items", True), 5: ("stats", "PlayerStats", True),
+                6: ("team", "uint", False), 8: ("kills", "uint", False), 9: ("deaths", "uint", False),
+                10: ("assists", "uint", False), 11: ("net_worth", "uint", False), 12: ("hero_id", "uint", False),
+                13: ("last_hits", "uint", False), 14: ("denies", "uint", False), 15: ("ability_points", "uint", False),
+                17: ("assigned_lane", "uint", False), 18: ("level", "uint", False),
+                23: ("abandon_match_time_s", "uint", False), 30: ("power_up_buffs", "PowerUpBuff", True),
+                32: ("player_rank_data", "RankData", False)},
     "Deaths": {1: ("game_time_s", "uint", False), 2: ("time_to_kill_s", "float", False),
                9: ("killer_player_slot", "uint", False), 10: ("death_pos", "Position", False),
                11: ("killer_pos", "Position", False), 12: ("death_duration_s", "uint", False)},
     "Position": {1: ("x", "float", False), 2: ("y", "float", False), 3: ("z", "float", False)},
-    "PlayerStats": {1: ("time_stamp_s", "uint", False), 21: ("player_damage", "uint", False),
-                    29: ("max_health", "uint", False), 32: ("shots_hit", "uint", False),
-                    33: ("shots_missed", "uint", False), 36: ("hero_bullets_hit", "uint", False),
-                    37: ("hero_bullets_hit_crit", "uint", False)},
+    "Items": {1: ("game_time_s", "uint", False), 2: ("item_id", "uint", False), 3: ("upgrade_id", "uint", False),
+              4: ("sold_time_s", "uint", False), 5: ("flags", "uint", False), 6: ("imbued_ability_id", "uint", False),
+              7: ("upgrade_info", "uint", False)},
+    "GoldSource": {1: ("source", "uint", False), 2: ("kills", "uint", False), 3: ("damage", "uint", False),
+                   4: ("gold", "uint", False), 5: ("gold_orbs", "uint", False)},
+    "PowerUpBuff": {1: ("type", "string", False), 2: ("value", "uint", False), 3: ("is_permanent", "bool", False),
+                    4: ("pickup_times_s", "uint", True), 5: ("pickup_stat_values", "float", True)},
+    "RankData": {1: ("initial_display_rank", "uint", False)},
+    "PlayerStats": {**{n: (name, "uint", False) for n, name in enumerate([
+        "time_stamp_s", "net_worth", "gold_player", "gold_player_orbs", "gold_lane_creep_orbs", "gold_neutral_creep_orbs",
+        "gold_boss", "gold_boss_orb", "gold_treasure", "gold_denied", "gold_death_loss", "gold_lane_creep",
+        "gold_neutral_creep", "kills", "deaths", "assists", "creep_kills", "neutral_kills", "possible_creeps",
+        "creep_damage", "player_damage", "neutral_damage", "boss_damage", "denies", "player_healing", "ability_points",
+        "self_healing", "player_damage_taken", "max_health", "weapon_power", "tech_power", "shots_hit", "shots_missed",
+        "damage_absorbed", "absorption_provided", "hero_bullets_hit", "hero_bullets_hit_crit", "heal_prevented",
+        "heal_lost"], start=1)},
+        40: ("gold_sources", "GoldSource", True),
+        **{n: (name, "uint", False) for n, name in enumerate([
+            "damage_mitigated", "level", "player_barriering", "teammate_healing", "teammate_barriering", "self_damage",
+            "bullet_kills", "melee_kills", "ability_kills", "headshot_kills"], start=42)}},
+    "Objective": {1: ("legacy_objective_id", "uint", False), 2: ("destroyed_time_s", "uint", False),
+                  4: ("creep_damage", "uint", False), 5: ("creep_damage_mitigated", "uint", False),
+                  6: ("player_damage", "uint", False), 7: ("player_damage_mitigated", "uint", False),
+                  8: ("first_damage_time_s", "uint", False), 9: ("team_objective_id", "uint", False),
+                  10: ("team", "uint", False), 11: ("player_spirit_damage", "uint", False)},
+    "MidBoss": {1: ("team_killed", "uint", False), 2: ("team_claimed", "uint", False),
+                3: ("destroyed_time_s", "uint", False)},
     "PathsData": {1: ("version", "uint", False), 2: ("interval_s", "float", False),
                   3: ("x_resolution", "uint", False), 4: ("y_resolution", "uint", False), 5: ("paths", "Path", True)},
     "Path": {1: ("player_slot", "uint", False), 2: ("x_min", "float", False), 3: ("y_min", "float", False),
@@ -65,7 +98,7 @@ SCHEMA = {
     "DamageToPlayer": {1: ("target_player_slot", "uint", False), 2: ("damage", "uint", True)},
     "SourceDetails": {1: ("stat_type", "uint", True), 2: ("source_name", "string", True)},
 }
-SCALARS = {"uint": 0, "float": 0.0, "string": "", "bytes": b""}
+SCALARS = {"uint": 0, "float": 0.0, "bool": False, "string": "", "bytes": b""}
 
 
 def _varint(buf: bytes, i: int) -> tuple[int, int]:
@@ -103,14 +136,19 @@ def decode(buf: bytes, message: str) -> dict:
         if number not in fields:
             continue
         name, kind, repeated = fields[number]
-        if kind == "uint" and wire == 2:  # répété « packed » : une suite de varints
+        if kind in ("uint", "bool") and wire == 2:  # répété « packed » : une suite de varints
             values, j = [], 0
             while j < len(value):
                 v, j = _varint(value, j)
                 values.append(v)
             out[name].extend(values)
             continue
-        if kind == "float":
+        if kind == "float" and wire == 2:  # répété « packed » : une suite de float32
+            out[name].extend(struct.unpack(f"<{len(value) // 4}f", value))
+            continue
+        if kind == "bool":
+            value = bool(value)
+        elif kind == "float":
             value = struct.unpack("<f", value)[0]
         elif kind == "string":
             value = value.decode("utf-8")
