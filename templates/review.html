@@ -49,7 +49,7 @@ h2 { font-size: 15px; line-height: 20px; margin: 0; font-weight: 500; }
 button { font: inherit; color: inherit; background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 0 12px; height: 32px; cursor: pointer;
          transition: background-color 150ms cubic-bezier(0.22, 1, 0.36, 1), border-color 150ms cubic-bezier(0.22, 1, 0.36, 1); }
 button:hover { background: var(--raised); }
-button:focus-visible, select:focus-visible, input:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+button:focus-visible, select:focus-visible, input:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--ink-3); outline-offset: 2px; }
 select { font: inherit; color: inherit; background: var(--card); border: 1px solid var(--line); border-radius: 8px; height: 32px; padding: 0 8px; }
 .head { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; flex-wrap: wrap; margin-bottom: 16px; }
 .head .muted { font-size: 13px; }
@@ -94,7 +94,7 @@ select { font: inherit; color: inherit; background: var(--card); border: 1px sol
 .rp { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 8px 4px; border-radius: 8px; border: 1px solid transparent; cursor: pointer; text-align: center; min-width: 0;
       transition: background-color 150ms cubic-bezier(0.22, 1, 0.36, 1); }
 .rp:hover { background: var(--raised); }
-.rp.selected { background: var(--raised); border-color: var(--accent); }
+.rp.selected { background: var(--raised); border-color: var(--line); }
 .rp .hc { --s: 40px; }
 .rp .n { font-size: 13px; font-weight: 500; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rp .k, .rp .c { font-size: 12px; line-height: 16px; }
@@ -142,7 +142,8 @@ select { font: inherit; color: inherit; background: var(--card); border: 1px sol
         padding: 8px; border: 0; border-radius: 4px; background: transparent; border-top: 1px solid var(--line); }
 .mrow:first-child { border-top: 0; }
 .mrow:hover { background: var(--raised); }
-.mrow[aria-pressed="true"] { background: var(--raised); box-shadow: inset 2px 0 0 var(--accent); }
+.mrow[aria-pressed="true"] { background: var(--raised); box-shadow: inset 0 0 0 1px var(--line); }
+.mrow[aria-pressed="true"] .tc { background: var(--card); color: var(--ink); }
 .mrow .lead { display: flex; align-items: center; justify-content: center; }
 .mrow .lead .ic { width: 18px; height: 18px; color: var(--ink-2); }
 .mrow .ttl { font-weight: 500; font-size: 14px; }
@@ -163,7 +164,7 @@ select { font: inherit; color: inherit; background: var(--card); border: 1px sol
 .player { display: grid; grid-template-columns: 32px 1fr auto; gap: 0 12px; padding: 8px; border-radius: 8px; border: 1px solid transparent; cursor: pointer; align-items: center;
           transition: background-color 150ms cubic-bezier(0.22, 1, 0.36, 1); }
 .player:hover { background: var(--raised); }
-.player.selected { background: var(--raised); border-color: var(--accent); }
+.player.selected { background: var(--raised); border-color: var(--line); }
 .player .hc { --s: 32px; grid-row: 1 / span 2; }
 .player.dead .pname { color: var(--ink-3); text-decoration: line-through; }
 .pname { font-weight: 500; }
@@ -270,37 +271,48 @@ select { font: inherit; color: inherit; background: var(--card); border: 1px sol
 .note-item .none { color: var(--ink-3); }
 
 /* Macro */
-.front { display: grid; grid-template-columns: 88px minmax(0, 1fr); gap: 12px; align-items: center; }
-.front svg { width: 100%; height: 56px; display: block; }
-.front svg text { fill: var(--ink-3); font-size: 10px; font-family: var(--mono); }
-.presence { display: grid; grid-template-columns: 132px minmax(0, 1fr) 200px; gap: 2px 12px; align-items: center; font-size: 12px; }
-.presence .who { display: inline-flex; align-items: center; gap: 8px; font-weight: 500; font-size: 13px; }
-.presence .who .hc { --s: 20px; border-width: 1.5px; }
-.presence .cells { display: grid; gap: 1px; height: 14px; }
-.presence .cells span { border-radius: 1px; }
-.presence .share { color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.presence .sep { grid-column: 1 / -1; height: 8px; }
-.zone-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; color: var(--ink-3); font-size: 12px; margin-top: 8px; }
+.takeaways { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 8px; font-size: 14px; }
+.takeaways li { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 12px; align-items: baseline; }
+.takeaways li .ic { color: var(--ink-3); position: relative; top: 2px; }
+.tl { display: grid; grid-template-columns: 132px minmax(0, 1fr) 176px; gap: 2px 12px; align-items: center; font-size: 12px; }
+.tl .group { grid-column: 1 / -1; color: var(--ink-3); font-size: 12px; margin: 16px 0 4px; }
+.tl .group:first-child { margin-top: 0; }
+.tl .group b { color: var(--ink-2); font-weight: 500; margin-right: 8px; }
+.tl .who { display: inline-flex; align-items: center; gap: 8px; font-weight: 500; font-size: 13px; min-width: 0; }
+.tl .who .hc { --s: 20px; border-width: 1.5px; }
+.tl .cells { display: grid; gap: 1px; height: 16px; cursor: pointer; }
+.tl .cells span { border-radius: 1px; position: relative; display: flex; align-items: center; justify-content: center; }
+.tl .cells span .ic { width: 11px; height: 11px; stroke-width: 2; color: #ffffff; }
+.tl .cells span.flat .ic { color: var(--ink); }
+.tl .share { color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tl .axis { display: grid; height: 14px; font-family: var(--mono); color: var(--ink-3); font-size: 10px; }
+.tl .axis span { white-space: nowrap; }
+.tl .gap { grid-column: 1 / -1; height: 6px; }
+.zone-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; color: var(--ink-3); font-size: 12px; grid-column: 2 / -1; margin-top: 6px; }
 .zone-legend span { display: inline-flex; align-items: center; gap: 4px; }
 .zone-legend i { display: inline-block; width: 12px; height: 12px; border-radius: 2px; }
-:root { --z-jaune: #c99a00; --z-bleue: #1f8fc0; --z-verte: #3f9a35; --z-jungle: #b3b3b6; --z-base: #e8e8ea; --z-ebase: #6f6f74; --z-dead: repeating-linear-gradient(135deg, #8c8c90 0 2px, transparent 2px 5px); }
-:root[data-theme="dark"] { --z-jaune: #b28a1c; --z-bleue: #3aa0d0; --z-verte: #4fae43; --z-jungle: #5d5d62; --z-base: #3a3a3e; --z-ebase: #8e8e94; --z-dead: repeating-linear-gradient(135deg, #77777c 0 2px, transparent 2px 5px); }
-@media (prefers-color-scheme: dark) { :root:where(:not([data-theme="light"])) { --z-jaune: #b28a1c; --z-bleue: #3aa0d0; --z-verte: #4fae43; --z-jungle: #5d5d62; --z-base: #3a3a3e; --z-ebase: #8e8e94; --z-dead: repeating-linear-gradient(135deg, #77777c 0 2px, transparent 2px 5px); } }
-.macro-cols { display: block; }
-#neutral { columns: 2 420px; column-gap: 32px; }
-.neutral-row { break-inside: avoid; }
-.neutral-row { display: grid; grid-template-columns: 52px 20px minmax(0, 1fr); gap: 8px 12px; align-items: center; padding: 4px 0; border-top: 1px solid var(--line); font-size: 13px; }
+:root { --z-jaune: #c99a00; --z-bleue: #1f8fc0; --z-verte: #3f9a35; --z-base0: #b3b6bc; --z-jungle0: #8d9097; --z-jungle1: #62656d; --z-base1: #373a41;
+        --z-dead: repeating-linear-gradient(135deg, #8c8c90 0 2px, transparent 2px 5px); --push-1: rgba(37, 125, 224, 0.45); --push-2: #257de0; --pull-1: rgba(236, 70, 71, 0.45); --pull-2: #ec4647; --mid: #e1e2e5; }
+:root[data-theme="dark"] { --z-jaune: #b28a1c; --z-bleue: #3aa0d0; --z-verte: #4fae43; --z-base0: #4d4f55; --z-jungle0: #72747b; --z-jungle1: #9b9da4; --z-base1: #c8cad0;
+        --z-dead: repeating-linear-gradient(135deg, #77777c 0 2px, transparent 2px 5px); --push-1: rgba(51, 140, 237, 0.5); --push-2: #338ced; --pull-1: rgba(235, 98, 99, 0.5); --pull-2: #eb6263; --mid: #303033; }
+@media (prefers-color-scheme: dark) { :root:where(:not([data-theme="light"])) { --z-jaune: #b28a1c; --z-bleue: #3aa0d0; --z-verte: #4fae43; --z-base0: #4d4f55; --z-jungle0: #72747b; --z-jungle1: #9b9da4; --z-base1: #c8cad0;
+        --z-dead: repeating-linear-gradient(135deg, #77777c 0 2px, transparent 2px 5px); --push-1: rgba(51, 140, 237, 0.5); --push-2: #338ced; --pull-1: rgba(235, 98, 99, 0.5); --pull-2: #eb6263; --mid: #303033; } }
+.macro-cols { display: grid; grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.5fr); gap: 32px; }
+.neutral-row { display: grid; grid-template-columns: 52px 20px minmax(0, 1fr); gap: 8px 12px; align-items: center; padding: 6px 0; border-top: 1px solid var(--line); font-size: 13px; }
 .neutral-row:first-child { border-top: 0; }
 .neutral-row .icons .hc { --s: 18px; border-width: 1.5px; }
 .neutral-row .muted { font-size: 12px; }
+.neutral-row .tc { cursor: pointer; }
 .econ { border-collapse: collapse; width: 100%; font-size: 12px; }
-.econ th { color: var(--ink-3); font-weight: 400; text-align: right; padding: 4px 6px; border-bottom: 1px solid var(--line); white-space: nowrap; }
-.econ td { text-align: right; padding: 4px 6px; border-bottom: 1px solid var(--line); white-space: nowrap; font-family: var(--mono); font-variant-numeric: tabular-nums; color: var(--ink-2); }
+.econ th { color: var(--ink-3); font-weight: 400; text-align: right; padding: 4px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.econ td { text-align: right; padding: 6px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; font-family: var(--mono); font-variant-numeric: tabular-nums; color: var(--ink-2); }
 .econ th:first-child, .econ td:first-child { text-align: left; font-family: inherit; }
 .econ td .who { display: inline-flex; align-items: center; gap: 8px; color: var(--ink); }
 .econ td .who .hc { --s: 20px; border-width: 1.5px; }
 .econ td.lowv { color: var(--enemy-ink); } .econ td.highv { color: var(--ally-ink); }
-.econ td small { color: var(--ink-3); font-size: 11px; margin-left: 4px; }
+.econ td small { color: var(--ink-3); font-size: 11px; margin-left: 6px; }
+.econ td.lowv small, .econ td.highv small { color: inherit; }
+.econ td.src { font-family: inherit; }
 .econ tr.sep td { border-top: 1px solid var(--axis); }
 
 /* Player summary */
@@ -313,7 +325,7 @@ select { font: inherit; color: inherit; background: var(--card); border: 1px sol
 .board tr { cursor: pointer; }
 .board tr:hover td { background: var(--raised); }
 .board tr.sel td { background: var(--raised); }
-.board tr.sel td:first-child { box-shadow: inset 2px 0 0 var(--accent); }
+
 .board tr.sep td { border-top: 1px solid var(--axis); }
 .board td.best { color: var(--ink); font-weight: 600; }
 .board td.lowv { color: var(--enemy-ink); } .board td.highv { color: var(--ally-ink); }
@@ -327,7 +339,7 @@ select { font: inherit; color: inherit; background: var(--card); border: 1px sol
 #feed li { display: grid; grid-template-columns: 52px minmax(0, 1fr) 72px; column-gap: 12px; align-items: center; min-height: 40px; padding: 4px 8px;
            border-top: 1px solid var(--line); cursor: pointer; border-radius: 4px; }
 #feed li:hover { background: var(--raised); }
-#feed li.current { background: var(--raised); box-shadow: inset 2px 0 0 var(--accent); }
+#feed li.current { background: var(--raised); box-shadow: inset 0 0 0 1px var(--line); }
 #feed li.mine .txt { color: var(--ink); font-weight: 500; }
 #feed li.minor .txt { color: var(--ink-3); }
 #feed .line { display: flex; align-items: center; gap: 8px; min-width: 0; }
@@ -339,7 +351,7 @@ select { font: inherit; color: inherit; background: var(--card); border: 1px sol
 #purchases li { display: grid; grid-template-columns: 52px 28px minmax(0, 1fr) 96px 72px; column-gap: 12px; align-items: center; min-height: 40px; padding: 4px 8px;
                 border-top: 1px solid var(--line); cursor: pointer; border-radius: 4px; }
 #purchases li:hover { background: var(--raised); }
-#purchases li.current { background: var(--raised); box-shadow: inset 2px 0 0 var(--accent); }
+#purchases li.current { background: var(--raised); box-shadow: inset 0 0 0 1px var(--line); }
 #purchases .it { --s: 26px; }
 #purchases .iname { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #purchases .iname small { color: var(--ink-3); font-size: 12px; }
@@ -443,13 +455,12 @@ select { font: inherit; color: inherit; background: var(--card); border: 1px sol
   </div>
 
   <section class="card stack" id="macro-card">
-    <div class="head"><h2>Macro</h2><span class="muted">Lane pressure, where everyone played, neutral objectives and economy</span></div>
-    <h4 class="sub-h">Lane pressure <span class="muted">where the waves meet, from the match replay; up means pushing toward the enemy base</span></h4>
-    <div id="fronts"></div>
-    <h4 class="sub-h">Map presence <span class="muted">where each hero spent each minute</span></h4>
-    <div id="presence"></div>
+    <div class="head"><h2>Macro</h2><span class="muted">Who controlled the lanes, where everyone played, neutral objectives and economy</span></div>
+    <ul class="takeaways" id="macro-takeaways"></ul>
+    <h4 class="sub-h">Minute by minute</h4>
+    <div id="macro-timeline"></div>
     <div class="macro-cols">
-      <div><h4 class="sub-h">Neutral objectives</h4><div id="neutral"></div></div>
+      <div><h4 class="sub-h">Rifts and Mid-Boss</h4><div id="neutral"></div></div>
       <div><h4 class="sub-h">Economy <span class="muted">souls compared with the same hero at this rank</span></h4><div style="overflow-x:auto"><table class="econ" id="economy"></table></div></div>
     </div>
   </section>
@@ -512,7 +523,7 @@ select { font: inherit; color: inherit; background: var(--card); border: 1px sol
     <p><strong>Method.</strong> Win probability comes from the Deadlock WPA model: draft, ranks and game state, including each hero's souls. Items are not part of it; their value is measured separately, in the purchases list. The model is evaluated at the start, then just before and just after each timed event, and the change at an event is credited to it. A kill's change is shared between the killer and their teammates by their part in the fatal fight: damage, healing and crowd control, rebuilt second by second from Valve's match metadata. A destroyed structure is shared by objective damage.</p>
     <p><strong>Moments.</strong> A fight groups kills that follow each other within 15 seconds and 4,000 units; its value is the sum of their changes. <span id="method-demo"></span> A death is called isolated when no living ally is within 3,000 units; the assist range is about 2,300.</p>
     <p><strong>Aim.</strong> Accuracy, shots that hit a hero and headshots come from Valve's counters and are compared with the median of the same hero over 3,967 ranked matches. In a fight, bullets on heroes come from the replay, matched to Valve's total for each player, and bullets fired are estimated from the magazine level recorded in the replay. An ability counts as landed when the cast touches at least one opponent; only the ultimate and abilities that damage heroes in most matches count, and traps or summons whose effect comes later are left out.</p>
-    <p><strong>Coach summary and macro.</strong> Phases are fixed: laning to 10 minutes, mid game to 25, late game after. The game turns in the five minutes where the winner gained the most win probability. Lanes at 10 minutes compare the souls of each lane's starting players. Farm and first tier 4 item are compared with the same hero in ranked matches of the same average rank (362,098 matches); souls by source, souls lost on death and statue buffs come from Valve's counters. Lane pressure is the midpoint between the most advanced troopers of each team, from the match replay, smoothed over 90 seconds. Map presence is the zone where a hero spent most of each minute. Notes flag clear gaps only: accuracy 5 points from the hero median, abilities under 50 % or over 75 % on at least 6 casts, farm in the bottom or top quarter, first tier 4 item 3 minutes late or 2 minutes early, absent from 40 % of team fights, dead 15 % of the match, souls lost on death over 8 % of net worth, a lane 1,000 souls behind or ahead. They are leads for a review, not verdicts.</p>
+    <p><strong>Coach summary and macro.</strong> Phases are fixed: laning to 10 minutes, mid game to 25, late game after. The game turns in the five minutes where the winner gained the most win probability. Lanes at 10 minutes compare the souls of each lane's starting players. Farm and first tier 4 item are compared with the same hero in ranked matches of the same average rank (362,098 matches); souls by source, souls lost on death and statue buffs come from Valve's counters. Lane control is, for each minute, where the waves met: the midpoint between the most advanced troopers of each team, from the match replay; a wave past a Guardian is shown darker. Hero presence is the zone where a hero spent most of each minute; the jungle is split by the half of the map it lies in, and the centre counts with the blue lane, which crosses it. Notes flag clear gaps only: accuracy 5 points from the hero median, abilities under 50 % or over 75 % on at least 6 casts, farm in the bottom or top quarter, first tier 4 item 3 minutes late or 2 minutes early, absent from 40 % of team fights, dead 15 % of the match, souls lost on death over 8 % of net worth, a lane 1,000 souls behind or ahead. They are leads for a review, not verdicts.</p>
     <p><strong>Limits.</strong> The economy is only known at Valve's snapshots, every 3 to 5 minutes. Shields given to allies and saves are not credited. WPA measures an association, not a causal effect. <span id="generated"></span></p>
   </div>
 </main>
@@ -1327,7 +1338,7 @@ const DATA = /*__REVIEW_DATA__*/null;
       ctx.restore();
       const hp = Math.max(0, Math.min(100, path.hp[i])) / 100;
       ctx.beginPath(); ctx.arc(x, y, r + 2 * k, Math.PI * 0.75, Math.PI * (0.75 + 1.5 * hp)); ctx.strokeStyle = "#ffffff"; ctx.lineWidth = 2 * k; ctx.stroke();
-      if (p.slot === state.slot) { ctx.beginPath(); ctx.arc(x, y, r + 5 * k, 0, 2 * Math.PI); ctx.strokeStyle = accent; ctx.lineWidth = 2 * k; ctx.stroke(); }
+      if (p.slot === state.slot) { ctx.beginPath(); ctx.arc(x, y, r + 5 * k, 0, 2 * Math.PI); ctx.strokeStyle = css.getPropertyValue("--ink").trim(); ctx.lineWidth = 2 * k; ctx.stroke(); }
     }
   }
   function renderMapLegend() {
@@ -1685,77 +1696,150 @@ const DATA = /*__REVIEW_DATA__*/null;
   }
 
   // --- Macro ---------------------------------------------------------------------------------------------
-  const ZONE_LABEL = (z, k) => z.startsWith("lane:") ? LANE_LABEL[z.slice(5)] : z === "jungle" ? "Jungle" : z === "dead" ? "Dead"
-    : z.startsWith("base:") ? (Number(z.slice(5)) === k ? "Own base" : "Enemy base") : z === "midboss" ? "Mid" : "";
-  const ZONE_FILL = (z, k) => z.startsWith("lane:") ? `var(--z-${z.slice(5)})` : z === "jungle" ? "var(--z-jungle)" : z === "dead" ? "var(--z-dead)"
-    : z.startsWith("base:") ? (Number(z.slice(5)) === k ? "var(--z-base)" : "var(--z-ebase)") : "transparent";
-  function renderFronts() {
-    const box = $("fronts");
-    box.textContent = "";
-    const F = X_ ? X_.fronts : {};
-    if (!F || !Object.keys(F).length) { box.append(el("div", { class: "empty", text: "Lane pressure needs the match replay" })); return; }
-    const W2 = 1200, H2 = 56, L = 6, HALF = 9;  // smoothing: 90 s centred moving average (samples every 5 s)
-    const RANGE = 0.6;  // waves rarely go past 60 % of the way to a base: that is the top and bottom of each chart
-    const X2 = (t) => (t / END) * W2;
-    const sign = team() === 0 ? 1 : -1;
-    ["jaune", "bleue", "verte"].forEach((lane, li) => {
-      const raw = F[lane] || [];
-      const sm = raw.map((r, i) => { const w = raw.slice(Math.max(0, i - HALF), i + HALF + 1); return [r[0], sign * w.reduce((acc, q) => acc + q[1], 0) / w.length]; });
-      const Y2 = (v) => H2 / 2 - Math.max(-1, Math.min(1, v / RANGE)) * (H2 / 2 - L);
-      const chart = svg("svg", { viewBox: `0 0 ${W2} ${H2}`, preserveAspectRatio: "none", role: "img",
-        "aria-label": `${LANE_LABEL[lane]}: where the waves met over the match, up toward the enemy base` });
-      const id = `fr-${lane}`;
-      const defs = svg("defs");
-      const up = svg("clipPath", { id: id + "-up" }); up.append(svg("rect", { x: 0, y: 0, width: W2, height: H2 / 2 }));
-      const dn = svg("clipPath", { id: id + "-dn" }); dn.append(svg("rect", { x: 0, y: H2 / 2, width: W2, height: H2 / 2 }));
-      defs.append(up, dn); chart.append(defs);
-      for (let t = 300; t < END; t += 300) chart.append(svg("line", { x1: X2(t), x2: X2(t), y1: 0, y2: H2, stroke: "var(--grid)", "stroke-width": 1 }));
-      if (sm.length) {
-        let d = `M${X2(sm[0][0])},${Y2(sm[0][1])}`;
-        for (const [t, v] of sm.slice(1)) d += `L${X2(t)},${Y2(v)}`;
-        const area = d + `L${X2(sm[sm.length - 1][0])},${H2 / 2}L${X2(sm[0][0])},${H2 / 2}Z`;
-        chart.append(svg("path", { d: area, fill: "var(--ally-wash)", "clip-path": `url(#${id}-up)` }), svg("path", { d: area, fill: "var(--enemy-wash)", "clip-path": `url(#${id}-dn)` }),
-          svg("path", { d, fill: "none", stroke: "var(--ally)", "stroke-width": 1.5, "clip-path": `url(#${id}-up)` }),
-          svg("path", { d, fill: "none", stroke: "var(--enemy)", "stroke-width": 1.5, "clip-path": `url(#${id}-dn)` }));
-      }
-      chart.append(svg("line", { x1: 0, x2: W2, y1: H2 / 2, y2: H2 / 2, stroke: "var(--axis)", "stroke-width": 1, "stroke-dasharray": "3 3" }));
-      for (const x of M.structures.filter((q) => q.lane === lane)) {
-        const mine = x.owner === team();
-        const c = svg("circle", { cx: X2(x.t), cy: mine ? H2 - 6 : 6, r: 4.5, fill: mine ? "var(--enemy)" : "var(--ally)", stroke: "var(--card)", "stroke-width": 1.5 });
-        const tt = svg("title"); tt.textContent = `${mmss(x.t)} · ${structureText(x)}`; c.append(tt);
-        chart.append(c);
-      }
-      chart.addEventListener("click", (e) => { const r = chart.getBoundingClientRect(); state.focus = null; setTime(((e.clientX - r.left) / r.width) * END); });
-      chart.style.cursor = "pointer";
-      box.append(el("div", { class: "front" }, [el("span", { class: "muted", style: "font-size:12px", text: LANE_LABEL[lane] }), chart]));
-    });
-    const axis = el("div", { class: "front" }, [el("span"), el("div", { class: "bullet-scale" }, [0, 0.25, 0.5, 0.75, 1].map((f) => el("span", { text: mmss(f * END) })))]);
-    box.append(axis, el("div", { class: "zone-legend" }, [el("span", {}, [el("i", { style: "background:var(--ally-wash);border:1px solid var(--ally)" }), `Wave pushed toward the opponents' base by ${ours()}`]),
-      el("span", {}, [el("i", { style: "background:var(--enemy-wash);border:1px solid var(--enemy)" }), "Pushed toward our base"]),
-      el("span", {}, [el("i", { style: "background:var(--ally);border-radius:50%" }), "Enemy structure destroyed"]),
-      el("span", {}, [el("i", { style: "background:var(--enemy);border-radius:50%" }), "Our structure lost"])]));
+  // Zones: lanes keep the game's lane colours; off the lanes, a grey ramp from our base (lightest) to the
+  // enemy base (darkest): the darker the cell, the deeper the hero is in enemy territory.
+  const own = (z, k) => Number(z.slice(z.indexOf(":") + 1)) === k;
+  function zoneLabel(z, k) {
+    if (z.startsWith("lane:")) return LANE_LABEL[z.slice(5)];
+    if (z.startsWith("jungle:")) return own(z, k) ? "Own jungle" : "Enemy jungle";
+    if (z.startsWith("base:")) return own(z, k) ? "Own base" : "Enemy base";
+    return z === "dead" ? "Dead" : "";
   }
-  function renderPresence() {
-    const box = $("presence");
+  function zoneFill(z, k) {
+    if (z.startsWith("lane:")) return `var(--z-${z.slice(5)})`;
+    if (z.startsWith("jungle:")) return own(z, k) ? "var(--z-jungle0)" : "var(--z-jungle1)";
+    if (z.startsWith("base:")) return own(z, k) ? "var(--z-base0)" : "var(--z-base1)";
+    return z === "dead" ? "var(--z-dead)" : "transparent";
+  }
+  const PUSH = 0.1, DEEP = 0.24;  // wave past the middle; past the Guardian (Guardians stand at ±0.24)
+  function laneControl(lane) {
+    const raw = (X_ && X_.fronts && X_.fronts[lane]) || [];
+    return raw.map((v) => (v == null ? null : team() === 0 ? v : -v));
+  }
+  function controlFill(v) {
+    if (v == null) return "transparent";
+    if (v >= DEEP) return "var(--push-2)";
+    if (v >= PUSH) return "var(--push-1)";
+    if (v <= -DEEP) return "var(--pull-2)";
+    if (v <= -PUSH) return "var(--pull-1)";
+    return "var(--mid)";
+  }
+  function controlText(v) {
+    if (v == null) return "no wave";
+    if (v >= DEEP) return "pushed past their Guardian";
+    if (v >= PUSH) return "on their side";
+    if (v <= -DEEP) return "pushed past our Guardian";
+    if (v <= -PUSH) return "on our side";
+    return "in the middle";
+  }
+  function renderTakeaways() {
+    const box = $("macro-takeaways");
     box.textContent = "";
     if (!X_) return;
-    const grid = el("div", { class: "presence" });
-    const order = [team(), 1 - team()].map((k) => DATA.players.filter((p) => p.team === k));
-    order.forEach((members, gi) => {
-      if (gi === 1) grid.append(el("span", { class: "sep" }));
-      for (const p of members) {
-        const zones = X_.presence[String(p.slot)] || [];
-        const cells = el("span", { class: "cells", style: `grid-template-columns:repeat(${Math.max(zones.length, 1)},1fr)` },
-          zones.map((z, i) => el("span", { style: `background:${ZONE_FILL(z, p.team)}`, title: `${mmss(i * 60)}–${mmss(i * 60 + 60)} · ${ZONE_LABEL(z, p.team)}` })));
+    const me = team(), them = 1 - me, items = [];
+    const lanes = ["jaune", "bleue", "verte"].map((l) => {
+      const c = laneControl(l);
+      return { l, us: c.filter((v) => v != null && v >= PUSH).length, them: c.filter((v) => v != null && v <= -PUSH).length,
+        deep: c.filter((v) => v != null && v <= -DEEP).length, ours: c.filter((v) => v != null && v >= DEEP).length };
+    }).filter((x) => x.us + x.them > 0);
+    if (lanes.length) {
+      const worst = lanes.slice().sort((a, b) => (b.them - b.us) - (a.them - a.us))[0];
+      const best = lanes.slice().sort((a, b) => (b.us - b.them) - (a.us - a.them))[0];
+      if (worst.them >= 5 && worst.them > worst.us)
+        items.push(["tier1", `${LANE_LABEL[worst.l]}: the opponents kept the wave on our side for ${worst.them} minutes${worst.deep ? `, ${worst.deep} of them past our Guardian` : ""}.`]);
+      if (best.us >= 5 && best.us > best.them && best.l !== worst.l)
+        items.push(["tier2", `${LANE_LABEL[best.l]}: our waves stayed on their side for ${best.us} minutes${best.ours ? `, ${best.ours} of them past their Guardian` : ""}.`]);
+    }
+    const inv = [me, them].map((k) => DATA.players.filter((p) => p.team === k).map((p) => [p, (X_.presence[String(p.slot)] || []).filter((z) => z === `jungle:${1 - k}`).length]));
+    const total = inv.map((t) => t.reduce((acc, [, n]) => acc + n, 0));
+    if (total[0] + total[1] >= 4) {  // a few scattered minutes say nothing about map control
+      const top = inv[0].slice().sort((a, b) => b[1] - a[1])[0];
+      items.push(["fight", `Our heroes spent ${plural(total[0], "minute", "minutes")} in the enemy jungle, theirs ${plural(total[1], "minute", "minutes")} in ours`
+        + (top && top[1] >= 2 ? `. ${top[0].hero} invaded the most: ${plural(top[1], "minute", "minutes")}.` : ".")]);
+    }
+    const rifts = X_.neutral.rifts;
+    if (rifts.length) {
+      const got = rifts.filter((r) => r.team === me), lost = rifts.filter((r) => r.team === them);
+      const free = got.filter((r) => r.present[them].length === 0).length, given = lost.filter((r) => r.present[me].length === 0).length;
+      const bits = [];
+      if (free) bits.push(`${free} of ours taken uncontested`);
+      if (given) bits.push(`${given} left to them uncontested`);
+      items.push(["rift", `Rifts ${got.length}–${lost.length}` + (bits.length ? `: ${bits.join(", ")}.` : ".")]);
+    }
+    const farm = DATA.players.filter((p) => p.team === me).map((p) => [p, (X_.economy[String(p.slot)] || {}).farm || {}])
+      .map(([p, f]) => [p, f["20"] || f["10"]]).filter(([, f]) => f).map(([p, f]) => [p, f.souls / f.median - 1]);
+    if (farm.length >= 2) {
+      farm.sort((a, b) => b[1] - a[1]);
+      const [hi, lo] = [farm[0], farm[farm.length - 1]];
+      const pc = (v) => `${v >= 0 ? "+" : "\u2212"}${Math.abs(Math.round(100 * v))}%`;
+      items.push(["urn", `Farm against the same hero at this rank: ${hi[0].hero} the best (${pc(hi[1])}), ${lo[0].hero} the lowest (${pc(lo[1])}).`]);
+    }
+    const absent = DATA.players.filter((p) => p.team === me).map((p) => [p, X_.attendance[String(p.slot)]])
+      .filter(([, a]) => a && a.fights >= 3 && a.away / a.fights >= 0.4).sort((a, b) => b[1].away - a[1].away);
+    if (absent.length) items.push(["death", `${absent[0][0].hero} was elsewhere, alive, during ${absent[0][1].away} of ${absent[0][1].fights} team fights.`]);
+    for (const [g, text] of items) box.append(el("li", {}, [icon(g), el("span", { text })]));
+  }
+  function minuteAxis(n) {
+    const ax = el("div", { class: "axis", style: `grid-template-columns:repeat(${n},1fr)` });
+    for (let m = 0; m < n; m++) ax.append(el("span", { text: m % 5 === 0 ? `${m}:00` : "" }));
+    return ax;
+  }
+  function cellsRow(values, fill, title, onClick) {
+    const row = el("div", { class: "cells", style: `grid-template-columns:repeat(${Math.max(values.length, 1)},1fr)` });
+    values.forEach((v, m) => {
+      const c = el("span", { style: `background:${fill(v, m)}`, title: title(v, m) });
+      row.append(c);
+    });
+    row.addEventListener("click", (e) => { const r = row.getBoundingClientRect(); state.focus = null; setTime(((e.clientX - r.left) / r.width) * values.length * 60); onClick && onClick(); });
+    return row;
+  }
+  function renderTimeline() {
+    const box = $("macro-timeline");
+    box.textContent = "";
+    if (!X_) return;
+    const n = Math.max(1, Math.ceil(END / 60));
+    const tl = el("div", { class: "tl" });
+    tl.append(el("span"), minuteAxis(n), el("span"));
+    // Lane control.
+    tl.append(el("div", { class: "group" }, [el("b", { text: "Lanes" }), "where the waves met each minute, from the match replay"]));
+    if (!X_.fronts || !Object.keys(X_.fronts).length) tl.append(el("span"), el("span", { class: "muted", text: "Needs the match replay" }), el("span"));
+    else for (const lane of ["jaune", "bleue", "verte"]) {
+      const c = laneControl(lane);
+      while (c.length < n) c.push(null);
+      const row = cellsRow(c.slice(0, n), (v) => controlFill(v), (v, m) => `${LANE_LABEL[lane]}, ${mmss(m * 60)}: wave ${controlText(v)}`);
+      // Structures of this lane: an icon in the minute they fell.
+      for (const x of M.structures.filter((q) => q.lane === lane)) {
+        const cell = row.children[Math.min(n - 1, Math.floor(x.t / 60))];
+        if (!cell) continue;
+        const v = c[Math.floor(x.t / 60)];
+        if (v == null || Math.abs(v) < PUSH) cell.classList.add("flat");
+        const ic = icon(x.category); const tt = svg("title"); tt.textContent = `${mmss(x.t)} · ${structureText(x)}`; ic.append(tt);
+        cell.append(ic);
+      }
+      const us = c.filter((v) => v != null && v >= PUSH).length, th = c.filter((v) => v != null && v <= -PUSH).length;
+      tl.append(el("span", { class: "who", text: LANE_LABEL[lane] }), row, el("span", { class: "share", text: `their half ${us} min · ours ${th} min` }));
+    }
+    tl.append(el("div", { class: "zone-legend" }, [["var(--push-2)", "Past their Guardian"], ["var(--push-1)", "Their half"], ["var(--mid)", "Middle"],
+      ["var(--pull-1)", "Our half"], ["var(--pull-2)", "Past our Guardian"]].map(([c, lab]) => el("span", {}, [el("i", { style: `background:${c}` }), lab]))
+      .concat([el("span", {}, [icon("tier2"), "structure destroyed that minute"])])));
+    // Where each hero was.
+    tl.append(el("div", { class: "group" }, [el("b", { text: "Heroes" }), "where each hero spent most of each minute"]));
+    [team(), 1 - team()].forEach((k, gi) => {
+      if (gi === 1) tl.append(el("span", { class: "gap" }));
+      for (const p of DATA.players.filter((q) => q.team === k)) {
+        const zones = (X_.presence[String(p.slot)] || []).slice(0, n);
         const counts = {};
-        zones.forEach((z) => { const lab = ZONE_LABEL(z, p.team); if (lab) counts[lab] = (counts[lab] || 0) + 1; });
-        const share = Object.entries(counts).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([lab, n]) => `${lab} ${pct(n / zones.length, 0)}`).join(" · ");
-        grid.append(el("span", { class: "who" }, [heroIcon(p.slot), p.hero]), cells, el("span", { class: "share", text: share, title: share }));
+        zones.forEach((z) => { const lab = z.startsWith("lane:") ? "Lanes" : zoneLabel(z, p.team); if (lab) counts[lab] = (counts[lab] || 0) + 1; });
+        const share = Object.entries(counts).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([lab, c]) => `${lab} ${pct(c / zones.length, 0)}`).join(" · ");
+        tl.append(el("span", { class: "who" }, [heroIcon(p.slot), p.hero]),
+          cellsRow(zones, (z) => zoneFill(z, p.team), (z, m) => `${p.hero}, ${mmss(m * 60)}: ${zoneLabel(z, p.team)}`),
+          el("span", { class: "share", text: share, title: share }));
       }
     });
-    box.append(grid, el("div", { class: "zone-legend" }, [["Yellow lane", "var(--z-jaune)"], ["Blue lane (and mid)", "var(--z-bleue)"], ["Green lane", "var(--z-verte)"],
-      ["Jungle", "var(--z-jungle)"], ["Own base", "var(--z-base)"], ["Enemy base", "var(--z-ebase)"], ["Dead", "var(--z-dead)"]]
-      .map(([lab, c]) => el("span", {}, [el("i", { style: `background:${c};border:1px solid var(--line)` }), lab]))));
+    tl.append(el("div", { class: "zone-legend" }, [["var(--z-jaune)", "Yellow lane"], ["var(--z-bleue)", "Blue lane (and mid)"], ["var(--z-verte)", "Green lane"],
+      ["var(--z-base0)", "Own base"], ["var(--z-jungle0)", "Own jungle"], ["var(--z-jungle1)", "Enemy jungle"], ["var(--z-base1)", "Enemy base"], ["var(--z-dead)", "Dead"]]
+      .map(([c, lab]) => el("span", {}, [el("i", { style: `background:${c};border:1px solid var(--line)` }), lab]))));
+    box.append(tl);
   }
   function renderNeutral() {
     const box = $("neutral");
@@ -1769,7 +1853,7 @@ const DATA = /*__REVIEW_DATA__*/null;
     if (!rows.length) box.append(el("div", { class: "empty", text: M.demo ? "No Rift or Mid-Boss taken" : "Rifts need the match replay" }));
     for (const r of rows) {
       const a = r.present[me].length, b = r.present[them].length;
-      const contest = (r.team === me ? b : a) === 0 ? "uncontested" : `${a} vs ${b} nearby`;
+      const contest = (r.team === me ? b : a) === 0 ? "uncontested" : `${a} of ours and ${b} of theirs nearby`;
       const tc = timecode(r.t);
       tc.style.cursor = "pointer";
       tc.addEventListener("click", () => { state.focus = null; setTime(r.t); });
@@ -1788,8 +1872,8 @@ const DATA = /*__REVIEW_DATA__*/null;
     const table = $("economy");
     table.textContent = "";
     if (!X_) return;
-    const heads = ["Hero", "10 min", "20 min", "Lane", "Jungle", "Heroes", "Objectives", "Urn, Rift", "Lost on death", "Dead", "First T4", "Team fights"];
-    table.append(el("tr", {}, heads.map((h) => el("th", { text: h }))));
+    table.append(el("tr", {}, ["Hero", "Souls at 10 min", "At 20 min", "Mostly from", "Lost on death", "Dead", "First tier 4", "Team fights"].map((h) => el("th", { text: h }))));
+    const SRC = { lane: "lanes", jungle: "jungle", heroes: "kills and assists", objectives: "objectives", treasure: "Urns and Rifts" };
     const order = [team(), 1 - team()].flatMap((k) => DATA.players.filter((p) => p.team === k));
     order.forEach((p, i) => {
       const e = X_.economy[String(p.slot)], a = X_.attendance[String(p.slot)];
@@ -1798,25 +1882,27 @@ const DATA = /*__REVIEW_DATA__*/null;
         const f = e.farm[String(m)];
         if (!f) return el("td", { text: "—" });
         const cls = f.souls <= f.q1 ? "lowv" : f.souls >= f.q3 ? "highv" : null;
-        return el("td", { class: cls, title: `Median ${fmtInt(f.median)}, middle half ${fmtInt(f.q1)} to ${fmtInt(f.q3)}` },
+        return el("td", { class: cls, title: `${p.hero} at this rank: median ${fmtInt(f.median)}, middle half ${fmtInt(f.q1)} to ${fmtInt(f.q3)}` },
           [fmtInt(f.souls), el("small", { text: `${f.souls >= f.median ? "+" : "\u2212"}${Math.abs(Math.round(100 * (f.souls / f.median - 1)))}%` })]);
       };
+      const src = Object.entries(e.sources).sort((x, y) => y[1] - x[1]);
+      const tot = src.reduce((acc, [, v]) => acc + v, 0);
+      const srcCell = el("td", { class: "src", title: src.map(([k2, v]) => `${SRC[k2]} ${fmtInt(v)}`).join(" · ") },
+        tot ? `${SRC[src[0][0]]} ${pct(src[0][1] / tot, 0)}` : "—");
       let t4 = el("td", { text: "—" });
       if (e.first_t4 != null) {
         const diff = e.ref_t4 != null ? e.first_t4 - e.ref_t4 : null;
-        t4 = el("td", { class: diff == null ? null : diff <= -120 ? "highv" : diff >= 180 ? "lowv" : null, title: e.ref_t4 != null ? `Usual for this hero: ${mmss(e.ref_t4)}` : null },
+        t4 = el("td", { class: diff == null ? null : diff <= -120 ? "highv" : diff >= 180 ? "lowv" : null, title: e.ref_t4 != null ? `Usual for ${p.hero} at this rank: ${mmss(e.ref_t4)}` : null },
           [mmss(e.first_t4), diff == null ? null : el("small", { text: `${diff <= 0 ? "\u2212" : "+"}${dur(diff)}` })]);
       }
       table.append(el("tr", { class: i === 6 ? "sep" : null }, [
-        el("td", {}, el("span", { class: "who" }, [heroIcon(p.slot), p.hero])), farmCell(10), farmCell(20),
-        el("td", { text: fmtInt(e.sources.lane) }), el("td", { text: fmtInt(e.sources.jungle) }), el("td", { text: fmtInt(e.sources.heroes) }),
-        el("td", { text: fmtInt(e.sources.objectives) }), el("td", { text: fmtInt(e.sources.treasure) }),
+        el("td", {}, el("span", { class: "who" }, [heroIcon(p.slot), p.hero])), farmCell(10), farmCell(20), srcCell,
         el("td", { class: e.net_worth && e.lost / e.net_worth >= 0.08 ? "lowv" : null, text: fmtInt(e.lost) }),
         el("td", { class: END && e.dead_s / END >= 0.15 ? "lowv" : null, text: dur(e.dead_s) }), t4,
-        el("td", { class: a && a.fights >= 3 && a.away / a.fights >= 0.4 ? "lowv" : null, text: a && a.fights ? `${a.present}/${a.fights}` : "—" })]));
+        el("td", { class: a && a.fights >= 3 && a.away / a.fights >= 0.4 ? "lowv" : null, text: a && a.fights ? `${a.present} of ${a.fights}` : "—" })]));
     });
   }
-  function renderMacro() { renderFronts(); renderPresence(); renderNeutral(); renderEconomy(); }
+  function renderMacro() { renderTakeaways(); renderTimeline(); renderNeutral(); renderEconomy(); }
 
   // --- Player summary ---------------------------------------------------------------------------------
   function renderBoard() {

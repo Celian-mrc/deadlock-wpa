@@ -25,10 +25,11 @@ def test_interpolate():
 
 
 def test_presence_by_minute():
-    # Minute 0 : voie jaune ; minute 1 : centre de la carte (compté voie bleue) ; minute 2 : mort.
-    pts = [(-7000, 0, 100)] * 60 + [(200, 100, 100)] * 60 + [(0, 0, 0)] * 60
-    out = rx.presence({1: path(pts)}, {1: 0}, LANES, 180)
-    assert out["1"] == ["lane:jaune", "lane:bleue", "dead"]
+    # Voie jaune ; centre de la carte (compté voie bleue) ; mort ; jungle de Team1 (en haut) ; jungle de Team0.
+    pts = ([(-7000, 0, 100)] * 60 + [(200, 100, 100)] * 60 + [(0, 0, 0)] * 60 + [(3500, 3000, 100)] * 60
+           + [(3500, -3000, 100)] * 60)
+    out = rx.presence({1: path(pts)}, {1: 0}, LANES, 300)
+    assert out["1"] == ["lane:jaune", "lane:bleue", "dead", "jungle:1", "jungle:0"]
 
 
 def test_lanes_at_10():
@@ -44,10 +45,12 @@ def test_lanes_at_10():
 
 
 def test_fronts():
-    demo = {"fronts": [[10, 1, 0, -800, 4], [10, 1, 1, 0, 4], [15, 1, 0, 2000, 3], [10, 6, 1, 4000, 4]]}
+    demo = {"fronts": [[10, 1, 0, -800, 4], [10, 1, 1, 0, 4], [15, 1, 0, 2000, 3], [130, 1, 0, 4000, 4],
+                       [10, 6, 1, 4000, 4]]}
     out = rx.fronts(demo)
-    assert out["jaune"] == [[10, -0.05], [15, 0.25]]       # milieu des deux fronts ; une seule équipe : son front
-    assert out["verte"] == [[10, 0.5]]
+    # Minute 0 : milieu des deux fronts (-0,05) puis front seul (0,25) : moyenne 0,1 ; minute 1 : aucun relevé.
+    assert out["jaune"] == [0.1, None, 0.5]
+    assert out["verte"] == [0.5]
     assert rx.fronts(None) == {}
 
 

@@ -1,8 +1,8 @@
 """Macro et synthèse de coach pour la revue d'une partie : fonctions pures, sans base ni réseau.
 
-- présence de chaque joueur sur la carte, minute par minute (voie, jungle, base, mort) ;
+- présence de chaque joueur sur la carte, minute par minute (voie, jungle de Team0 ou de Team1, base, mort) ;
 - bilan de chaque voie à 10 minutes : joueurs, souls, kills, Guardian ;
-- ligne de front de chaque voie (démo) ;
+- contrôle de chaque voie, minute par minute : où se rencontrent les vagues (démo) ;
 - présence de chaque équipe aux Rifts et au Mid-Boss, bonus des statues ;
 - économie de chaque joueur : sources de souls, souls perdues, temps mort, farm et premiers objets de palier 3 et 4
   comparés à la médiane du héros au même rang (docs/donnees/farm-heros.csv) ;
@@ -46,8 +46,9 @@ def interpolate(snaps: list[tuple], t: float) -> float | None:
 
 
 def presence(paths: dict, team_of: dict[int, int], lanes: list[dict], end_t: int) -> dict[str, list[str]]:
-    """Zone où chaque joueur passe le plus de temps, minute par minute : « lane:jaune », « jungle », « midboss »,
-    « base:0 », « base:1 » ou « dead »."""
+    """Zone où chaque joueur passe le plus de temps, minute par minute : « lane:jaune », « lane:bleue »,
+    « lane:verte », « jungle:0 » (moitié de la carte de Team0, en bas), « jungle:1 », « base:0 », « base:1 » ou
+    « dead ». Le centre de la carte compte avec la voie bleue, qui le traverse."""
     out = {}
     for slot in team_of:
         row = []
@@ -60,6 +61,8 @@ def presence(paths: dict, team_of: dict[int, int], lanes: list[dict], end_t: int
                 z = "dead" if p[2] <= 0 else zone(p[0], p[1], lanes)
                 if z == "midboss":  # la voie du milieu traverse le centre de la carte
                     z = "lane:bleue"
+                elif z == "jungle":  # jungle de l'équipe dont c'est la moitié de la carte
+                    z = "jungle:0" if p[1] < 0 else "jungle:1"
                 counts[z] = counts.get(z, 0) + 1
             row.append(max(counts, key=counts.get) if counts else "")
         out[str(slot)] = row
@@ -90,9 +93,10 @@ def lanes_at_10(players: list[dict], snapshots: dict[int, list], kills: list[dic
 
 
 def fronts(demo: dict | None) -> dict[str, list]:
-    """Ligne de front de chaque voie, vue de Team0 : [seconde, position], -1 près de sa base, +1 près de la base
-    adverse. La position est le milieu entre les troopers les plus avancés des deux équipes (une seule équipe
-    présente : son trooper le plus avancé)."""
+    """Contrôle de chaque voie, vu de Team0 : position moyenne des vagues sur chaque minute, de -1 (contre sa base)
+    à +1 (contre la base adverse) ; None si aucune vague n'est relevée sur la minute. Toutes les 5 secondes, la
+    position est le milieu entre les troopers les plus avancés des deux équipes (une seule équipe présente : son
+    trooper le plus avancé). Les Guardians sont à ±0,24, les Walkers à ±0,6."""
     out = {}
     by = {}
     for sec, lane, team, y, _ in (demo or {}).get("fronts") or []:
@@ -101,8 +105,15 @@ def fronts(demo: dict | None) -> dict[str, list]:
         if name is None:
             continue
         y = (ys[0] + ys[1]) / 2 if len(ys) == 2 else next(iter(ys.values()))
-        out.setdefault(name, []).append([sec, round(max(-1.0, min(1.0, y / FRONT_SCALE)), 3)])
-    return out
+        out.setdefault(name, []).append([sec, max(-1.0, min(1.0, y / FRONT_SCALE))])
+    minutes = {}
+    for name, rows in out.items():
+        last = max(sec for sec, _ in rows) // 60
+        per = [[] for _ in range(last + 1)]
+        for sec, v in rows:
+            per[sec // 60].append(v)
+        minutes[name] = [round(sum(v) / len(v), 3) if v else None for v in per]
+    return minutes
 
 
 def neutral_presence(paths: dict, team_of: dict[int, int], rifts: list[dict], rift_sites: list, bosses: list[tuple]) -> dict:
