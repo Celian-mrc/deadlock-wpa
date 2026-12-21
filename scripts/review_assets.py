@@ -90,7 +90,7 @@ def map_assets() -> dict | None:
         pts = [(ox + p[0], oy + p[1]) for p in z["P0_points"]]
         name = LANE_COLORS.get(str(z.get("color", "")).upper())
         if name:
-            lanes.append({"name": name, "color": z["color"], "points": pts[::4]})
+            lanes.append({"name": name, "color": z["color"], "points": pts})  # tracé complet de la tyrolienne
     ents = m.get("entities") or {}
     # Les positions d'objectifs de l'API sont le coin haut-gauche d'une case de 10 % de la carte : leur centre est
     # 0,05 plus loin. Vérifié sur la démo : centre = position des Walkers et des Patrons à moins de 1 pixel sur 1 024.

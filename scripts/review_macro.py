@@ -1,0 +1,322 @@
+"""Macro et synthèse de coach pour la revue d'une partie : fonctions pures, sans base ni réseau.
+
+- présence de chaque joueur sur la carte, minute par minute (voie, jungle de Team0 ou de Team1, base, mort) ;
+- bilan de chaque voie à 10 minutes : joueurs, souls, kills, Guardian ;
+- contrôle de chaque voie, minute par minute : où se rencontrent les vagues (démo) ;
+- présence de chaque équipe aux Rifts et au Mid-Boss, bonus des statues ;
+- économie de chaque joueur : sources de souls, souls perdues, temps mort, farm et premiers objets de palier 3 et 4
+  comparés à la médiane du héros au même rang (docs/donnees/farm-heros.csv) ;
+- participation aux combats ;
+- points forts et points à corriger de chaque joueur, tirés de tout ce qui précède et des moments
+  (review_moments.py). Ce sont des pistes de revue : chaque note donne ses chiffres et son seuil.
+"""
+
+import math
+
+from review_moments import _pos, zone
+
+LANE_NAMES = {1: "jaune", 4: "bleue", 6: "verte"}  # voies des joueurs (assigned_lane) et des démos
+LANING_END_S = 600        # bilan des voies à 10 minutes
+SAMPLE_S = 3              # présence : une position toutes les 3 secondes
+NEUTRAL_RADIUS = 2500.0   # présent à un Rift ou au Mid-Boss : à moins de 2 500 unités du site
+NEUTRAL_WINDOW_S = 15     # ... pendant les 15 secondes qui précèdent la prise
+FRONT_SCALE = 8000.0      # ligne de front ramenée à [-1, 1] : ±8 000 unités, la hauteur des bases
+MIN_FIGHTS = 3            # participation aux combats jugée sur au moins 3 combats d'au moins 2 kills
+
+# Seuils des notes de coach.
+AIM_GAP = 0.05            # précision à 5 points ou plus de la médiane du héros
+ABILITY_LOW, ABILITY_HIGH = 0.5, 0.75
+ABILITY_MIN_CASTS = 6
+SPIKE_EARLY_S, SPIKE_LATE_S = 120, 180
+ABSENT_SHARE = 0.4        # absent (vivant, ailleurs) d'au moins 40 % des combats de l'équipe
+PRESENT_SHARE = 0.8
+DEAD_SHARE = 0.15         # mort au moins 15 % de la partie
+LOST_SHARE = 0.08         # souls perdues à la mort : au moins 8 % du net worth final
+LANE_GAP = 1000           # voie gagnée ou perdue : au moins 1 000 souls d'écart à 10 minutes
+
+
+def interpolate(snaps: list[tuple], t: float) -> float | None:
+    """Valeur à l'instant t entre deux relevés (instant, valeur), ou None hors des relevés."""
+    before = [s for s in snaps if s[0] <= t]
+    after = [s for s in snaps if s[0] >= t]
+    if not before or not after:
+        return None
+    (ta, a), (tb, b) = before[-1], after[0]
+    return a if tb == ta else a + (b - a) * (t - ta) / (tb - ta)
+
+
+def presence(paths: dict, team_of: dict[int, int], lanes: list[dict], end_t: int) -> tuple[dict, dict]:
+    """Présence de chaque joueur sur la carte, une position toutes les SAMPLE_S secondes.
+
+    Renvoie (zones, parts) : zones = la zone où il passe le plus de temps, minute par minute (« lane:jaune »,
+    « lane:bleue », « lane:verte », « jungle:0 » : moitié de la carte de Team0, en bas, « jungle:1 », « base:0 »,
+    « base:1 » ou « dead ») ; parts = la part du temps passé dans chaque zone, sur toute la partie. Les parts se
+    comptent sur toutes les positions : une incursion d'une demi-minute y figure, alors qu'elle disparaît de la
+    zone dominante de sa minute. Le centre de la carte compte avec la voie bleue, qui le traverse."""
+    zones, shares = {}, {}
+    for slot in team_of:
+        row, total = [], {}
+        for m in range(0, max(end_t, 1), 60):
+            counts = {}
+            for t in range(m, min(m + 60, end_t), SAMPLE_S):
+                p = _pos(paths, slot, t)
+                if p is None:
+                    continue
+                z = "dead" if p[2] <= 0 else zone(p[0], p[1], lanes)
+                if z == "midboss":
+                    z = "lane:bleue"
+                elif z == "jungle":  # jungle de l'équipe dont c'est la moitié de la carte
+                    z = "jungle:0" if p[1] < 0 else "jungle:1"
+                counts[z] = counts.get(z, 0) + 1
+                total[z] = total.get(z, 0) + 1
+            row.append(max(counts, key=counts.get) if counts else "")
+        zones[str(slot)] = row
+        n = sum(total.values())
+        shares[str(slot)] = {z: round(c / n, 4) for z, c in sorted(total.items())} if n else {}
+    return zones, shares
+
+
+def lanes_at_10(players: list[dict], snapshots: dict[int, list], kills: list[dict], structures: list[dict]) -> list[dict]:
+    """Bilan de chaque voie à 10 minutes, d'après les voies de départ : joueurs de chaque équipe, souls à 10 minutes,
+    kills entre ces joueurs avant 10 minutes, Guardian de la voie tombé avant 10 minutes."""
+    out = []
+    for lane_id, name in LANE_NAMES.items():
+        slots = [[p["slot"] for p in players if p.get("lane") == lane_id and p["team"] == k] for k in (0, 1)]
+        if not slots[0] and not slots[1]:
+            continue
+        souls = []
+        for team in slots:
+            vals = [interpolate(snapshots.get(s, []), LANING_END_S) for s in team]
+            souls.append(round(sum(vals)) if team and all(v is not None for v in vals) else None)
+        lane_players = set(slots[0]) | set(slots[1])
+        kills_by = [0, 0]
+        for k in kills:
+            if k["t"] < LANING_END_S and k["victim"] in lane_players and k["killer"] in lane_players:
+                kills_by[0 if k["killer"] in slots[0] else 1] += 1
+        guardians = [next((s["t"] for s in structures if s["category"] == "tier1" and s["lane"] == name
+                           and s["owner"] == k and s["t"] <= LANING_END_S), None) for k in (0, 1)]
+        out.append({"lane": name, "players": slots, "souls": souls, "kills": kills_by, "guardian_lost": guardians})
+    return out
+
+
+def fronts(demo: dict | None) -> dict[str, list]:
+    """Contrôle de chaque voie, vu de Team0 : position moyenne des vagues sur chaque minute, de -1 (contre sa base)
+    à +1 (contre la base adverse) ; None si aucune vague n'est relevée sur la minute. Toutes les 5 secondes, la
+    position est le milieu entre les troopers les plus avancés des deux équipes (une seule équipe présente : son
+    trooper le plus avancé). Les Guardians sont à ±0,24, les Walkers à ±0,6."""
+    out = {}
+    by = {}
+    for sec, lane, team, y, _ in (demo or {}).get("fronts") or []:
+        by.setdefault((LANE_NAMES.get(lane), sec), {})[team] = y
+    for (name, sec), ys in sorted(by.items(), key=lambda kv: (str(kv[0][0]), kv[0][1])):
+        if name is None:
+            continue
+        y = (ys[0] + ys[1]) / 2 if len(ys) == 2 else next(iter(ys.values()))
+        out.setdefault(name, []).append([sec, max(-1.0, min(1.0, y / FRONT_SCALE))])
+    minutes = {}
+    for name, rows in out.items():
+        last = max(sec for sec, _ in rows) // 60
+        per = [[] for _ in range(last + 1)]
+        for sec, v in rows:
+            per[sec // 60].append(v)
+        minutes[name] = [round(sum(v) / len(v), 3) if v else None for v in per]
+    return minutes
+
+
+def neutral_presence(paths: dict, team_of: dict[int, int], rifts: list[dict], rift_sites: list, bosses: list[tuple]) -> dict:
+    """Joueurs de chaque équipe présents à chaque Rift pris et à chaque Mid-Boss tué, dans les NEUTRAL_WINDOW_S
+    secondes qui précèdent. rift_sites : positions (unités du jeu) du site de gauche (voie jaune) et de droite."""
+    def near(x, y, t0, t1):
+        found = [set(), set()]
+        for slot, team in team_of.items():
+            for t in range(int(t0), int(t1) + 1):
+                p = _pos(paths, slot, t)
+                if p and p[2] > 0 and math.hypot(p[0] - x, p[1] - y) <= NEUTRAL_RADIUS:
+                    found[team].add(slot)
+                    break
+        return [sorted(f) for f in found]
+
+    out = {"rifts": [], "bosses": []}
+    for r in rifts:
+        if not r.get("captured") or len(rift_sites) < 2:
+            continue
+        x, y = rift_sites[0] if r["lane"] == "jaune" else rift_sites[1]
+        out["rifts"].append({"t": r["t"], "team": r["team"], "lane": r["lane"],
+                             "present": near(x, y, r["t"] - NEUTRAL_WINDOW_S, r["t"])})
+    for t, team in bosses:
+        out["bosses"].append({"t": t, "team": team, "present": near(0, 0, t - NEUTRAL_WINDOW_S, t)})
+    return out
+
+
+def power_ups(buffs: dict[int, list]) -> dict[str, dict]:
+    """Bonus ramassés par chaque joueur : permanents (statues) et temporaires."""
+    out = {}
+    for slot, rows in buffs.items():
+        permanent = sum(len(b.get("pickup_times_s") or []) for b in rows if b.get("is_permanent"))
+        temporary = sum(len(b.get("pickup_times_s") or []) for b in rows if not b.get("is_permanent"))
+        out[str(slot)] = {"permanent": permanent, "temporary": temporary}
+    return out
+
+
+def economy(players: list[dict], stats: dict[int, list], deaths: list[tuple], end_t: int, rank_tier: int,
+            reference: dict, firsts: dict[int, dict]) -> dict[str, dict]:
+    """Économie de chaque joueur.
+
+    stats : emplacement -> relevés de Valve (dictionnaires du JSON des métadonnées). reference : (héros, rang) ->
+    médianes et quartiles (farm-heros.csv), rang 0 = tous rangs. firsts : emplacement -> {"t3": instant, "t4": ...}.
+    """
+    out = {}
+    for p in players:
+        s = p["slot"]
+        rows = stats.get(s) or []
+        last = rows[-1] if rows else {}
+        snaps = [(r["time_stamp_s"], r.get("net_worth") or 0) for r in rows]
+        ref = reference.get((p["hero_id"], rank_tier)) or reference.get((p["hero_id"], 0)) or {}
+        farm = {}
+        for m in (10, 20, 30):
+            if end_t < 60 * m:
+                continue
+            v = interpolate(snaps, 60 * m)
+            if v is not None and ref.get(f"souls_{m}_mediane"):
+                farm[str(m)] = {"souls": round(v), "median": ref[f"souls_{m}_mediane"], "q1": ref[f"souls_{m}_q1"],
+                                "q3": ref[f"souls_{m}_q3"]}
+        dead = sum(min(d, max(end_t - t, 0)) for t, v, _, d in deaths if v == s)
+        out[str(s)] = {
+            "net_worth": last.get("net_worth") or 0,
+            "sources": {"lane": last.get("gold_lane_creep") or 0, "jungle": last.get("gold_neutral_creep") or 0,
+                        "heroes": last.get("gold_player") or 0,
+                        "objectives": (last.get("gold_boss") or 0) + (last.get("gold_boss_orb") or 0),
+                        "treasure": last.get("gold_treasure") or 0},
+            "denied": last.get("gold_denied") or 0, "lost": last.get("gold_death_loss") or 0,
+            "dead_s": dead, "farm": farm,
+            "first_t3": firsts.get(s, {}).get("t3"), "first_t4": firsts.get(s, {}).get("t4"),
+            "ref_t3": ref.get("premier_t3_mediane_s"), "ref_t4": ref.get("premier_t4_mediane_s"),
+            "ref_players": ref.get("joueurs"), "ref_rank": rank_tier if reference.get((p["hero_id"], rank_tier)) else 0,
+        }
+    return out
+
+
+def attendance(fight_list: list[dict], team_of: dict[int, int]) -> dict[str, dict]:
+    """Combats d'au moins 2 kills où chaque joueur est présent, mort au début, ou vivant mais ailleurs."""
+    out = {str(s): {"fights": 0, "present": 0, "dead": 0, "away": 0, "missed": []} for s in team_of}
+    for f in fight_list:
+        if len(f["kills"]) < 2 or not f.get("setup"):
+            continue
+        for s, team in team_of.items():
+            e = out[str(s)]
+            e["fights"] += 1
+            if s in f["setup"]["present"][team]:
+                e["present"] += 1
+            elif s in f["setup"]["dead"][team]:
+                e["dead"] += 1
+            else:
+                e["away"] += 1
+                e["missed"].append(f["id"])
+    return out
+
+
+def notes(players: list[dict], moments: dict, econ: dict, attend: dict, lanes10: list[dict], precision: dict,
+          end_t: int) -> dict[str, dict]:
+    """Points forts et points à corriger de chaque joueur : [code, valeur de tri, paramètres]. La page les écrit.
+    Au plus 3 de chaque, les plus marqués d'abord."""
+    team_of = {p["slot"]: p["team"] for p in players}
+    out = {}
+    for p in players:
+        s, key = p["slot"], str(p["slot"])
+        good, bad = [], []
+        aim = (moments.get("aim") or {}).get(key) or {}
+        ref = precision.get(str(p["hero_id"])) if precision else None
+        if aim.get("shots") and ref:
+            acc = aim["hit"] / aim["shots"]
+            gap = acc - ref["median"]
+            if gap >= AIM_GAP:
+                good.append(["aim_high", gap, {"accuracy": acc, "median": ref["median"]}])
+            elif gap <= -AIM_GAP:
+                bad.append(["aim_low", -gap, {"accuracy": acc, "median": ref["median"]}])
+        abilities = [a for a in aim.get("abilities") or [] if a["casts"] >= ABILITY_MIN_CASTS]
+        worst = min(abilities, key=lambda a: a["landed"] / a["casts"], default=None)
+        best = max(abilities, key=lambda a: a["landed"] / a["casts"], default=None)
+        if worst and worst["landed"] / worst["casts"] < ABILITY_LOW:
+            bad.append(["ability_low", ABILITY_LOW - worst["landed"] / worst["casts"] + 0.05,
+                        {"ability": worst["ability"], "landed": worst["landed"], "casts": worst["casts"]}])
+        elif best and best["landed"] / best["casts"] >= ABILITY_HIGH:
+            good.append(["ability_high", best["landed"] / best["casts"] - ABILITY_HIGH + 0.05,
+                         {"ability": best["ability"], "landed": best["landed"], "casts": best["casts"]}])
+        hl = [h for h in moments.get("highlights") or [] if h["slot"] == s]
+        ults = [h for h in hl if h["kind"] == "ulti"]
+        big = [h for h in ults if len(h["enemies"]) >= 3 or len(h["kills"]) >= 2]
+        if big:
+            good.append(["ult_impact", 0.1 * len(big) + 0.1, {"count": len(big), "t": big[0]["t"], "ability": big[0]["ability"]}])
+        wasted = [h for h in ults if not h["enemies"] and not h["allies"]]
+        if wasted:
+            bad.append(["ult_wasted", 0.1 * len(wasted) + 0.05, {"count": len(wasted), "t": wasted[0]["t"], "ability": wasted[0]["ability"]}])
+        multi = [h for h in hl if h["kind"] == "multikill"]
+        if multi:
+            top = max(multi, key=lambda h: h["count"])
+            good.append(["multikill", 0.1 * top["count"], {"count": top["count"], "t": top["t"]}])
+        held = [f for f in moments.get("fights") or [] if (f.get("stats") or {}).get(key, {}).get("ult") == "held"
+                and f["deaths"][team_of[s]] > f["deaths"][1 - team_of[s]]]
+        if held:
+            bad.append(["ult_held", 0.15 * len(held), {"count": len(held), "t": held[0]["start"]}])
+        my_deaths = [k for k in moments.get("kills") or [] if k["victim"] == s]
+        isolated = [k for k in my_deaths if k.get("ally_distance") is None or k["ally_distance"] > 3000]
+        if len(isolated) >= 2:
+            bad.append(["isolated_deaths", 0.08 * len(isolated), {"count": len(isolated), "deaths": len(my_deaths), "t": isolated[0]["t"]}])
+        ult_deaths = [k for k in my_deaths if k.get("ult_ready")]
+        if len(ult_deaths) >= 2:
+            bad.append(["died_with_ult", 0.08 * len(ult_deaths), {"count": len(ult_deaths), "t": ult_deaths[0]["t"]}])
+        e = econ.get(key) or {}
+        farm = e.get("farm") or {}
+        mark = farm.get("20") or farm.get("10")
+        if mark:
+            minute = 20 if "20" in farm else 10
+            ratio = mark["souls"] / mark["median"] - 1
+            if mark["souls"] >= mark["q3"]:
+                good.append(["farm_high", ratio, {"minute": minute, **mark}])
+            elif mark["souls"] <= mark["q1"]:
+                bad.append(["farm_low", -ratio, {"minute": minute, **mark}])
+        if e.get("first_t4") and e.get("ref_t4"):
+            d = e["first_t4"] - e["ref_t4"]
+            if d <= -SPIKE_EARLY_S:
+                good.append(["spike_early", -d / 600, {"t": e["first_t4"], "median": e["ref_t4"]}])
+            elif d >= SPIKE_LATE_S:
+                bad.append(["spike_late", d / 600, {"t": e["first_t4"], "median": e["ref_t4"]}])
+        if e.get("lost") and e.get("net_worth") and e["lost"] / e["net_worth"] >= LOST_SHARE:
+            bad.append(["souls_lost", e["lost"] / e["net_worth"], {"lost": e["lost"], "net_worth": e["net_worth"]}])
+        if end_t and e.get("dead_s", 0) / end_t >= DEAD_SHARE:
+            bad.append(["dead_time", e["dead_s"] / end_t, {"dead_s": e["dead_s"], "share": e["dead_s"] / end_t}])
+        a = attend.get(key) or {}
+        if a.get("fights", 0) >= MIN_FIGHTS:
+            if a["away"] / a["fights"] >= ABSENT_SHARE:
+                bad.append(["absent_fights", a["away"] / a["fights"], {"away": a["away"], "fights": a["fights"]}])
+            elif a["present"] / a["fights"] >= PRESENT_SHARE:
+                good.append(["present_fights", a["present"] / a["fights"] - 0.5, {"present": a["present"], "fights": a["fights"]}])
+        for lane in lanes10:
+            team = team_of[s]
+            if s not in lane["players"][team] or None in lane["souls"]:
+                continue
+            gap = lane["souls"][team] - lane["souls"][1 - team]
+            if gap >= LANE_GAP:
+                good.append(["lane_won", gap / 5000, {"lane": lane["lane"], "gap": gap}])
+            elif gap <= -LANE_GAP:
+                bad.append(["lane_lost", -gap / 5000, {"lane": lane["lane"], "gap": gap}])
+        out[key] = {"good": sorted(good, key=lambda n: -n[1])[:3], "bad": sorted(bad, key=lambda n: -n[1])[:3]}
+    return out
+
+
+def build(players: list[dict], paths: dict, lanes: list[dict], end_t: int, moments: dict, demo: dict | None,
+          snapshots: dict[int, list], stats: dict[int, list], deaths: list[tuple], buffs: dict[int, list],
+          rift_sites: list, bosses: list[tuple], rank_tier: int, reference: dict, firsts: dict[int, dict],
+          precision: dict) -> dict:
+    """Macro et synthèse de la partie, pour la page."""
+    team_of = {p["slot"]: p["team"] for p in players}
+    lanes10 = lanes_at_10(players, snapshots, moments["kills"], moments["structures"])
+    econ = economy(players, stats, deaths, end_t, rank_tier, reference, firsts)
+    attend = attendance(moments["fights"], team_of)
+    zones, shares = presence(paths, team_of, lanes, end_t)
+    return {
+        "presence": zones, "presence_share": shares, "lanes10": lanes10, "fronts": fronts(demo),
+        "neutral": neutral_presence(paths, team_of, moments.get("rifts") or [], rift_sites, bosses),
+        "power_ups": power_ups(buffs), "economy": econ, "attendance": attend,
+        "notes": notes(players, moments, econ, attend, lanes10, precision, end_t),
+    }

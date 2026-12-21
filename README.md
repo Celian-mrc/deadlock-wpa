@@ -18,7 +18,7 @@ Probabilité de victoire en cours de partie et *Win Probability Added* (WPA) par
 - [x] Partager chaque kill selon la contribution réelle au combat (dégâts, soins, contrôles), reconstituée à la seconde et vérifiée sur des démos : [docs/etude-partage-kills.md](docs/etude-partage-kills.md)
 - [x] Ce que valent les sauvetages de Quantum Entanglement (Dynamo) : [docs/etude-sauvetages.md](docs/etude-sauvetages.md)
 - [x] Ce que vaut chaque objet du magasin (WPA des objets), par héros et par moment d'achat : [docs/etude-objets.md](docs/etude-objets.md)
-- [x] Revue d'une partie, y compris une partie du jour : page HTML interactive (`scripts/match_review.py`), avec les combats (mise en place, engagement, focus, ultis, conversion), les objectifs, la précision au tir et aux capacités, tirés de la démo de la partie
+- [x] Revue d'une partie, y compris une partie du jour : page HTML interactive (`scripts/match_review.py`), avec une synthèse de coach, la macro (ligne de front des voies, présence sur la carte, objectifs neutres, économie), les combats (mise en place, engagement, focus, ultis, conversion), les objectifs, la précision au tir et aux capacités
 
 ## Lancer le pipeline
 
@@ -52,6 +52,7 @@ Les tests tournent sur un match fictif construit à la main (`tests/conftest.py`
 - la conversion des métadonnées d'une partie au format du data lake, pour la revue : rang moyen, rang absent, structures, Mid-Boss, objets, souls des assistances ;
 - les moments de la revue : combats (kills groupés dans le temps et l'espace, début lu dans les dégâts de la démo), multi-kills, kills qui suivent un ulti, morts isolées, rapprochement des kills de la démo et des métadonnées, Rifts, Urne et cristaux ;
 - le rapport de combat et la précision : ulti prêt ou en recharge, balles tirées estimées à partir du chargeur, mise en place, engagement, focus, ultis gardés, conversion, capacités touchées en combat (pièges et invocations écartés) ;
+- la macro et les notes de coach : présence minute par minute (jungle séparée selon la moitié de la carte, centre compté avec la voie bleue), voies à 10 minutes, contrôle des voies minute par minute, présence aux Rifts et au Mid-Boss, économie et comparaison au héros au même rang, participation aux combats, points forts et points à corriger avec leurs seuils ;
 - les nouvelles variables du modèle (souls de chaque héros au dernier instantané, objets possédés à la seconde près) et le WPA des objets : comparaison à situation égale, achats annulés écartés ;
 - le nommage des fichiers extraits, qui ne doit pas confondre deux partitions, et le choix des fichiers source qui couvrent une période.
 
@@ -297,15 +298,30 @@ Les valeurs par objet et par héros sont publiées dans [`docs/donnees/`](docs/d
 
 `scripts/match_review.py` produit la revue d'une partie : une page HTML autonome, en anglais, qui s'ouvre dans un navigateur sans connexion. On clique sur un héros pour l'analyser. La page montre :
 
+- **une synthèse de coach**, en haut :
+  - l'histoire de la partie en deux phrases ;
+  - les trois phases (voie, milieu, fin de partie), avec la probabilité de victoire au début et à la fin de chacune, les kills, les structures et les deux moments qui ont le plus pesé ;
+  - le bilan de chaque voie à 10 minutes ;
+  - pour le héros choisi, ce qu'il faut garder et ce qu'il faut travailler, chiffres à l'appui ;
+
 - **la probabilité de victoire** de son équipe au fil de la partie, ou sa contribution cumulée. Les combats y sont marqués, et chaque objectif est posé sur la courbe, à l'instant où il tombe (Guardians, Walkers, Base Guardians, Shrines, Patron, Mid-Boss, Rifts, Urnes), dans la couleur de l'équipe qui en profite ;
 - **le bilan des objectifs** des deux équipes : kills, structures, Mid-Boss, cristaux, Rifts et Urnes livrées ;
 - **les moments clés de la partie** : les combats et les objectifs qui ont le plus fait bouger la probabilité de victoire. Un combat, c'est par exemple « Won fight · 5 kills for 1 death », entre les voies, +19,6 points, avec les héros tombés de chaque côté ;
 - **les moments clés du héros** : ses ultis et les héros qu'ils touchent (« Death Slam hit 3 heroes », suivi d'un kill), ses multi-kills, et ses kills et morts qui ont le plus compté, avec la capacité ou l'objet du coup fatal. Une mort loin de tout allié porte la mention « isolated » ;
 
+![Revue d'une partie : la synthèse de coach, avec l'histoire de la partie, ses phases, les voies à 10 minutes et les notes du héros](docs/img/revue-coach.png)
+
 ![Revue d'une partie : moments clés de la partie et du héros, avec les icônes du jeu](docs/img/revue-moments.png)
+
+![Revue d'une partie : la macro, avec ses conclusions, le contrôle des voies et la présence des héros minute par minute, les objectifs neutres et l'économie](docs/img/revue-macro.png)
 
 - **l'état de la partie à n'importe quel instant**, sur la carte du jeu : position et santé de chaque héros, structures encore debout, Rift actif, kills récents. Les équipes s'affichent avec leurs objets, et la partie peut se lire en accéléré ;
 - **le détail de chaque moment** : kills d'un combat et dégâts infligés et subis par chaque héros, cibles et suites d'un ulti, part de chaque coéquipier dans un kill selon ses dégâts, soins et contrôles ;
+- **la macro** :
+  - ses conclusions en quelques phrases : la voie la plus tenue par l'adversaire et la mieux tenue, les minutes passées dans la jungle adverse par chaque équipe, les Rifts, qui a le mieux et le moins bien farmé pour son héros, qui a manqué des combats d'équipe ;
+  - minute par minute, sur un même axe : où se rencontrent les vagues de chaque voie (d'après les troopers de la démo, plus foncé au-delà d'un Guardian), avec les structures tombées, puis où était chaque héros (voie, jungle alliée ou adverse, base alliée ou adverse, mort) ;
+  - qui était là à chaque Rift et au Mid-Boss, les Urnes livrées et les bonus des statues ;
+  - l'économie de chaque joueur : souls à 10 et 20 minutes comparées à la médiane de son héros au même rang, souls par source, souls perdues à la mort, temps mort, premier objet de palier 4 comparé à la médiane, combats d'équipe joués ;
 - **le rapport de chaque combat**, comme le ferait un coach :
   - la mise en place : qui est là, qui est mort ou ailleurs, les ultis prêts de chaque côté, l'écart de souls ;
   - qui engage, et avec quoi ;
@@ -335,11 +351,14 @@ python scripts/match_review.py <match_id> --joueur Dynamo  # joueur sélectionn�
 python scripts/match_review.py <match_id> --anonyme        # sans numéro de partie ni date
 python scripts/match_review.py <match_id> --sans-demo      # métadonnées seules
 WPA_DATA_DIR=data/joueurs python scripts/hero_reference.py  # références de précision par héros (docs/donnees/), 4 min
+WPA_DATA_DIR=data/joueurs python scripts/farm_reference.py  # références de farm et d'objets par héros et par rang, 15 s
 ```
 
 La revue fonctionne pour toute partie que deadlock-api a enregistrée, y compris celles du jour. Le script télécharge le fichier de métadonnées de la partie (environ 1 Mo) et le convertit au format du data lake. Il applique ensuite le même SQL et le même modèle que le reste du projet. Sur 25 parties tirées au hasard, les tables obtenues sont identiques, ligne à ligne, à celles construites depuis le data lake.
 
 **La précision.** Les tirs, les tirs qui touchent, les balles sur les héros et les headshots viennent des compteurs de Valve ; ils sont exacts pour toute partie. La précision dépend surtout de l'arme : chaque joueur est donc comparé à la médiane de son héros, que `scripts/hero_reference.py` calcule sur les 3 967 parties dont les métadonnées sont déjà téléchargées (`docs/donnees/precision-heros.csv`). Combat par combat, la démo donne les balles qui touchent un héros : elles retombent exactement sur le compte de Valve pour 8 joueurs sur 12 de la partie de test, et la revue recale les autres sur ce total. La démo n'enregistre pas les tirs, mais le niveau du chargeur à chaque tick : les chargeurs vidés, convertis en balles grâce aux compteurs de Valve, donnent les balles tirées pendant le combat. Côté capacités, ne comptent que l'ulti et les capacités qui touchent un héros adverse dans la plupart des parties (`docs/donnees/capacites-heros.csv`) ; un piège ou une invocation, dont les effets arrivent surtout plus de 3 secondes après le lancer, n'est pas compté comme raté.
+
+**La macro et les notes de coach.** `scripts/farm_reference.py` calcule, sur les 362 098 parties classées de la base, le net worth à 10, 20 et 30 minutes et l'instant du premier objet de palier 3 et 4, par héros et par rang moyen de la partie (`docs/donnees/farm-heros.csv`). La revue compare chaque joueur à son héros au même rang. Une voie est la bande de 1 000 unités de part et d'autre de sa ligne de tyrolienne : 47 des 51 camps de neutres de la carte tombent hors des voies, et les laners y restent 87 % du temps entre 1:30 et 6:00. Chaque case de la présence d'un héros donne la zone où il a passé le plus de temps dans la minute ; les pourcentages sont des parts du temps sur toute la partie (une position toutes les 3 secondes), pour qu'une incursion courte compte. Le contrôle de chaque voie est, minute par minute, l'endroit où se rencontrent les vagues : le milieu entre les troopers les plus avancés des deux équipes, relevés dans la démo toutes les 5 secondes. Les Guardians marquent le seuil entre « sa moitié » et « au-delà du Guardian ». La jungle est séparée selon la moitié de la carte où elle se trouve : violet uni pour la jungle alliée, violet rayé pour la jungle adverse ; les rayures les distinguent aussi sans compter sur la couleur, et le violet reste distinct des trois voies, y compris pour les daltoniens (vérifié avec le validateur de palette, en clair et en sombre). Les bases sont en gris, plus clair chez soi. Les notes de coach ne signalent que des écarts nets (précision à 5 points de la médiane du héros, farm dans le quart du haut ou du bas, absent de 40 % des combats de l'équipe…) ; la page donne chaque seuil. Ce sont des pistes de revue, pas des verdicts.
 
 **La démo de la partie** apporte ce que les métadonnées ne donnent pas, ou seulement à 3 minutes près : chaque ulti et les héros qu'il touche (par ses dégâts ou ses effets), la capacité de chaque coup fatal, les assistants exacts, les Rifts, l'Urne, chaque cristal du Mid-Boss et les dégâts entre héros seconde par seconde. `scripts/demo_events.py` la télécharge (environ 300 Mo), en extrait ces événements (quelques dizaines de Ko, dans `data/reviews/demos/`) puis l'efface. Il tourne dans l'environnement des démos (`.venv-demos`, ou l'interpréteur que donne `WPA_DEMO_PYTHON`). Une revue prend alors environ une minute, contre quelques secondes sans démo. Quand la démo n'est pas disponible, la page se construit avec les métadonnées seules : combats, objectifs et morts isolées restent, sans les ultis, les Rifts, l'Urne ni les cristaux.
 

@@ -49,11 +49,13 @@ import pyarrow as pa
 
 from build_tables import SILVER_SQL, build_states
 from compute_wpa import compute_probabilities, load_wpa_model, run_wpa
+from farm_reference import OUT as FARM_TABLE
 from hero_reference import ABILITY_TABLE, PRECISION_TABLE
 from item_study import HERO_ITEM_TABLE, ITEM_TABLE, META_TABLE, MIN_HOLD_S
 from kill_contribution import CONTRIBUTION_SCORE, anchors, indexer, reconstruct_match
 from lake import PROJECT_ROOT, REFERENCE_DIR, data_dir, utf8_output
 from match_metadata import USER_AGENT
+import review_macro
 import review_moments
 from review_assets import item_catalog, page_assets
 from review_assets import map_assets as load_map_assets
@@ -63,7 +65,7 @@ TEMPLATE_PATH = PROJECT_ROOT / "templates" / "review.html"
 CURVE_STEP_S = 5  # pas de la courbe affichée, en plus des instants de chaque événement
 MAP_SIZE = 1000   # positions ramenées à une grille de 0 à MAP_SIZE, dans le cadre de la minicarte du jeu
 MAP_RADIUS = 10752.0  # demi-côté de la carte en unités du jeu (API d'assets), si l'API est injoignable
-DEMO_VERSION = 4      # version des extractions de démo lues par cette page (demo_events.VERSION)
+DEMO_VERSION = 5      # version des extractions de démo lues par cette page (demo_events.VERSION)
 OFFENSIVE_SHARE = 0.5  # capacité « faite pour toucher » : elle touche un héros adverse dans la moitié des parties
 
 # ECitadelTeamObjective (citadel_gcmessages_common.proto) : numéro -> nom utilisé par le data lake.
@@ -281,6 +283,17 @@ def hero_references() -> tuple[dict, set[int]]:
     return precision, offensive
 
 
+def farm_references() -> dict:
+    """(héros, rang) -> médianes de farm et de premiers objets (farm_reference.py) ; rang 0 = tous rangs."""
+    out = {}
+    if FARM_TABLE.exists():
+        with open(FARM_TABLE, encoding="utf-8") as f:
+            for r in csv.DictReader(f):
+                out[(int(r["hero_id"]), int(r["rang"]))] = {k: (float(v) if v not in ("", None) else None)
+                                                            for k, v in r.items() if k not in ("hero_id", "hero", "rang")}
+    return out
+
+
 def shot_stats(mi: dict) -> dict[int, list]:
     """Tirs cumulés de chaque joueur à chaque relevé : (instant, touchés, manqués, balles sur héros, headshots)."""
     return {p["player_slot"]: [(s["time_stamp_s"], s.get("shots_hit") or 0, s.get("shots_missed") or 0,
@@ -466,6 +479,24 @@ def page_data(con, mi: dict, anonymous: bool, demo: dict | None = None) -> dict:
             px, py = to_map(f["x"], f["y"], radius)
             f["mx"], f["my"] = int(px), int(py)
 
+    # Macro et synthèse de coach (review_macro.py).
+    tiers = {i: int(r["tier"] or 0) for i, r in items_ref.items()}
+    firsts = {}
+    for pl in players:
+        for t, item_id, sold, _ in pl["items"]:
+            tier = tiers.get(item_id, 0)
+            if tier in (3, 4) and (sold is None or sold - t >= MIN_HOLD_S):
+                firsts.setdefault(pl["slot"], {}).setdefault(f"t{tier}", t)
+    lanes_of = {q["player_slot"]: q.get("assigned_lane") for q in mi["players"]}
+    macro = review_macro.build(
+        [{"slot": pl["slot"], "team": pl["team"], "hero_id": pl["hero_id"], "lane": lanes_of.get(pl["slot"])} for pl in players],
+        world, (map_info or {}).get("lanes") or [], end_t, moments, demo,
+        {q["player_slot"]: [(r["time_stamp_s"], r.get("net_worth") or 0) for r in q.get("stats") or []] for q in mi["players"]},
+        {q["player_slot"]: q.get("stats") or [] for q in mi["players"]},
+        [tuple(d) for d in deaths], {q["player_slot"]: q.get("power_up_buffs") or [] for q in mi["players"]},
+        (map_info or {}).get("rifts") or [], [(t, k) for t, _, k, _ in bosses if k is not None],
+        badge // 10 if badge else 0, farm_references(), firsts, precision)
+
     # Icônes : héros, objets achetés, capacités et armes des moments (dont le coup fatal de chaque kill).
     sources = ({k["source"] for k in moments["kills"] if k["source"]}
                | {h["ability"] for h in moments["highlights"] if h.get("ability")}
@@ -499,6 +530,7 @@ def page_data(con, mi: dict, anonymous: bool, demo: dict | None = None) -> dict:
         "paths": page_paths(world, radius), "map": minimap,
         "heroes": assets["heroes"], "abilities": assets["abilities"], "moments": moments,
         "precision": {str(p["hero_id"]): precision.get(str(p["hero_id"])) for p in players},
+        "macro": macro,
         "generated": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
     }
 
