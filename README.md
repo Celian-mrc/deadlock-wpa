@@ -18,7 +18,7 @@ Probabilité de victoire en cours de partie et *Win Probability Added* (WPA) par
 - [x] Partager chaque kill selon la contribution réelle au combat (dégâts, soins, contrôles), reconstituée à la seconde et vérifiée sur des démos : [docs/etude-partage-kills.md](docs/etude-partage-kills.md)
 - [x] Ce que valent les sauvetages de Quantum Entanglement (Dynamo) : [docs/etude-sauvetages.md](docs/etude-sauvetages.md)
 - [x] Ce que vaut chaque objet du magasin (WPA des objets), par héros et par moment d'achat : [docs/etude-objets.md](docs/etude-objets.md)
-- [x] Revue d'une partie, y compris une partie du jour : page HTML interactive (`scripts/match_review.py`), avec les combats, les objectifs, les ultis et leurs cibles tirés de la démo de la partie
+- [x] Revue d'une partie, y compris une partie du jour : page HTML interactive (`scripts/match_review.py`), avec les combats (mise en place, engagement, focus, ultis, conversion), les objectifs, la précision au tir et aux capacités, tirés de la démo de la partie
 
 ## Lancer le pipeline
 
@@ -51,6 +51,7 @@ Les tests tournent sur un match fictif construit à la main (`tests/conftest.py`
 - la lecture des métadonnées de Valve (décodage protobuf) et la reconstruction des contributions : matrice par tranche, recalage d'une trajectoire décalée, deux morts dans la même tranche, soins, conversion des contrôles en dégâts ;
 - la conversion des métadonnées d'une partie au format du data lake, pour la revue : rang moyen, rang absent, structures, Mid-Boss, objets, souls des assistances ;
 - les moments de la revue : combats (kills groupés dans le temps et l'espace, début lu dans les dégâts de la démo), multi-kills, kills qui suivent un ulti, morts isolées, rapprochement des kills de la démo et des métadonnées, Rifts, Urne et cristaux ;
+- le rapport de combat et la précision : ulti prêt ou en recharge, balles tirées estimées à partir du chargeur, mise en place, engagement, focus, ultis gardés, conversion, capacités touchées en combat (pièges et invocations écartés) ;
 - les nouvelles variables du modèle (souls de chaque héros au dernier instantané, objets possédés à la seconde près) et le WPA des objets : comparaison à situation égale, achats annulés écartés ;
 - le nommage des fichiers extraits, qui ne doit pas confondre deux partitions, et le choix des fichiers source qui couvrent une période.
 
@@ -305,10 +306,23 @@ Les valeurs par objet et par héros sont publiées dans [`docs/donnees/`](docs/d
 
 - **l'état de la partie à n'importe quel instant**, sur la carte du jeu : position et santé de chaque héros, structures encore debout, Rift actif, kills récents. Les équipes s'affichent avec leurs objets, et la partie peut se lire en accéléré ;
 - **le détail de chaque moment** : kills d'un combat et dégâts infligés et subis par chaque héros, cibles et suites d'un ulti, part de chaque coéquipier dans un kill selon ses dégâts, soins et contrôles ;
-- **le bilan des 12 joueurs** : dégâts aux héros, dégâts subis, soins et boucliers donnés aux alliés, dégâts aux objectifs, last hits, précision et contribution ;
+- **le rapport de chaque combat**, comme le ferait un coach :
+  - la mise en place : qui est là, qui est mort ou ailleurs, les ultis prêts de chaque côté, l'écart de souls ;
+  - qui engage, et avec quoi ;
+  - la première mort ;
+  - sur qui part le focus de chaque équipe ;
+  - pour chaque héros : dégâts infligés et subis, balles qui touchent un héros sur les balles tirées, capacités qui touchent, ulti lancé, gardé ou en recharge ;
+  - ce que l'équipe prend dans la minute qui suit ;
+  - un bouton rejoue le combat sur la carte, zoomée sur la zone ;
+- **la précision du héros** : sa précision au tir comparée à la médiane de son héros (calculée sur 3 967 parties classées), la part de ses balles qui touchent un héros, ses headshots, et pour chaque capacité faite pour toucher un adversaire, la part des lancers en combat qui touchent ;
+- **le bilan des 12 joueurs** : dégâts aux héros, dégâts subis, soins et boucliers donnés aux alliés, dégâts aux objectifs, last hits, précision et écart à la médiane du héros, capacités touchées, contribution. Une phrase signale qui tire nettement moins bien que d'habitude sur son héros, et quelles capacités ratent le plus ;
 - **la chronologie** de la partie, filtrable (kills, objectifs, héros choisi), et **les achats du héros** avec la valeur de chaque objet pour lui, tirée de l'étude des objets.
 
 ![Revue d'une partie : l'état de la partie sur la carte du jeu, et le détail d'un ulti](docs/img/revue-carte.png)
+
+![Revue d'une partie : le rapport d'un combat, avec la mise en place, le déroulé, le focus et chaque héros](docs/img/revue-combat.png)
+
+![Revue d'une partie : la précision du héros au tir et aux capacités, comparée à son héros](docs/img/revue-precision.png)
 
 ![Revue d'une partie : la chronologie et les achats du héros](docs/img/revue-achats.png)
 
@@ -320,9 +334,12 @@ python scripts/match_review.py <match_id> --ouvrir         # data/reviews/<match
 python scripts/match_review.py <match_id> --joueur Dynamo  # joueur sélectionné à l'ouverture
 python scripts/match_review.py <match_id> --anonyme        # sans numéro de partie ni date
 python scripts/match_review.py <match_id> --sans-demo      # métadonnées seules
+WPA_DATA_DIR=data/joueurs python scripts/hero_reference.py  # références de précision par héros (docs/donnees/), 4 min
 ```
 
 La revue fonctionne pour toute partie que deadlock-api a enregistrée, y compris celles du jour. Le script télécharge le fichier de métadonnées de la partie (environ 1 Mo) et le convertit au format du data lake. Il applique ensuite le même SQL et le même modèle que le reste du projet. Sur 25 parties tirées au hasard, les tables obtenues sont identiques, ligne à ligne, à celles construites depuis le data lake.
+
+**La précision.** Les tirs, les tirs qui touchent, les balles sur les héros et les headshots viennent des compteurs de Valve ; ils sont exacts pour toute partie. La précision dépend surtout de l'arme : chaque joueur est donc comparé à la médiane de son héros, que `scripts/hero_reference.py` calcule sur les 3 967 parties dont les métadonnées sont déjà téléchargées (`docs/donnees/precision-heros.csv`). Combat par combat, la démo donne les balles qui touchent un héros : elles retombent exactement sur le compte de Valve pour 8 joueurs sur 12 de la partie de test, et la revue recale les autres sur ce total. La démo n'enregistre pas les tirs, mais le niveau du chargeur à chaque tick : les chargeurs vidés, convertis en balles grâce aux compteurs de Valve, donnent les balles tirées pendant le combat. Côté capacités, ne comptent que l'ulti et les capacités qui touchent un héros adverse dans la plupart des parties (`docs/donnees/capacites-heros.csv`) ; un piège ou une invocation, dont les effets arrivent surtout plus de 3 secondes après le lancer, n'est pas compté comme raté.
 
 **La démo de la partie** apporte ce que les métadonnées ne donnent pas, ou seulement à 3 minutes près : chaque ulti et les héros qu'il touche (par ses dégâts ou ses effets), la capacité de chaque coup fatal, les assistants exacts, les Rifts, l'Urne, chaque cristal du Mid-Boss et les dégâts entre héros seconde par seconde. `scripts/demo_events.py` la télécharge (environ 300 Mo), en extrait ces événements (quelques dizaines de Ko, dans `data/reviews/demos/`) puis l'efface. Il tourne dans l'environnement des démos (`.venv-demos`, ou l'interpréteur que donne `WPA_DEMO_PYTHON`). Une revue prend alors environ une minute, contre quelques secondes sans démo. Quand la démo n'est pas disponible, la page se construit avec les métadonnées seules : combats, objectifs et morts isolées restent, sans les ultis, les Rifts, l'Urne ni les cristaux.
 

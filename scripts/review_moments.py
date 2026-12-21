@@ -5,8 +5,10 @@ objectifs), les positions à la seconde et, si elle existe, l'extraction de la d
 renvoient ce que la page affiche.
 
 Ce qui vient des métadonnées vaut pour toute partie : combats (kills groupés dans le temps et l'espace),
-objectifs, morts loin de tout allié. La démo ajoute la capacité de chaque coup fatal, les assistants exacts, chaque
-ulti et ses cibles, les Rifts, l'Urne, les cristaux du Mid-Boss et les parades.
+objectifs, morts loin de tout allié, précision au tir sur toute la partie. La démo ajoute la capacité de chaque
+coup fatal, les assistants exacts, chaque ulti et ses cibles, les Rifts, l'Urne, les cristaux du Mid-Boss, les
+parades, et pour chaque combat : la mise en place (présents, absents, ultis prêts, souls), l'engagement, le focus,
+la précision de chacun et ce que l'équipe en a tiré.
 """
 
 import math
@@ -23,6 +25,125 @@ KILL_MATCH_S = 2         # un kill de la démo et une mort des métadonnées se 
 BASE_Y = 6000.0          # au-delà, on est dans une base (la carte va de -10 752 à 10 752)
 MIDBOSS_RADIUS = 1800.0
 LANE_OF_OBJECTIVE = {"1": "jaune", "3": "bleue", "4": "verte"}  # TierXLaneN, BarrackBossLaneN
+CONVERSION_S = 60        # objectifs pris dans la minute qui suit la fin d'un combat
+COMBAT_WINDOW_S = 3      # un lancer compte « en combat » si le lanceur échange des dégâts de héros à 3 s près
+MIN_MULTI_HIT = 3        # une capacité autre que l'ulti devient un moment si elle touche au moins 3 héros adverses
+MIN_ALLIES = 3           # ... ou si elle agit sur au moins 3 alliés (soin, bouclier, téléportation…)
+MIN_MAGAZINE = 0.5       # au moins un demi-chargeur vidé sur l'intervalle pour en déduire les balles par chargeur
+DIRECT_SHARE = 0.6       # capacité « visée » : au moins 60 % de ses salves d'effets suivent un lancer de près
+MIN_BURSTS = 5           # ... jugé sur au moins 5 salves ; en dessous, on la considère visée
+
+
+class Replay:
+    """Extraction de la démo (demo_events.py), indexée par emplacement de joueur et par seconde.
+
+    weapon_ids : identifiants des armes (une balle qui touche est un coup de l'arme). offensive : capacités faites
+    pour toucher un adversaire (docs/donnees/capacites-heros.csv). shot_counts : emplacement -> relevés de Valve
+    [(instant, tirs cumulés)], pour convertir les chargeurs vidés en balles sur chaque intervalle. hero_hits :
+    emplacement -> balles sur héros comptées par Valve sur la partie, pour recaler celles de la démo.
+    """
+
+    def __init__(self, demo: dict, hero_slot: dict[int, int], team_of: dict[int, int], weapon_ids=frozenset(),
+                 offensive=frozenset(), shot_counts: dict | None = None, hero_hits: dict | None = None):
+        self.team_of, self.offensive = team_of, set(offensive)
+        self.profile = {(hero_slot.get(int(h)), int(a)): v for h, per in (demo.get("ability_profile") or {}).items()
+                        for a, v in per.items()}
+        slot = hero_slot.get
+        self.hits = []        # (seconde, tireur, cible, capacité, dégâts, coups)
+        self.dealt, self.taken, self.bullets = {}, {}, {}
+        for sec, a, v, ability, dmg, n in demo.get("hero_damage") or []:
+            sa, sv = slot(a), slot(v)
+            if sa is None or sv is None:
+                continue
+            self.hits.append((sec, sa, sv, ability, dmg, n))
+            self.dealt.setdefault(sa, {}).setdefault(sec, 0)
+            self.dealt[sa][sec] += dmg
+            self.taken.setdefault(sv, {}).setdefault(sec, 0)
+            self.taken[sv][sec] += dmg
+            if ability in weapon_ids:
+                self.bullets.setdefault(sa, {}).setdefault(sec, 0)
+                self.bullets[sa][sec] += n
+        self.shots = {slot(int(h)): dict(map(tuple, v)) for h, v in (demo.get("shots") or {}).items() if slot(int(h))}
+        self.ult = {slot(int(h)): u for h, u in (demo.get("ultimates") or {}).items() if slot(int(h))}
+        self.networth = {slot(int(h)): v for h, v in (demo.get("economy") or {}).items() if slot(int(h))}
+        self.casts = []
+        for use in demo.get("abilities") or []:
+            s = slot(use["hero"])
+            if s is None:
+                continue
+            self.casts.append({"slot": s, "ability": use["ability"], "ult": use["ult"], "t": use["t"],
+                               "end": use.get("end") or use["t"], "damage": sum(use["damage"].values()),
+                               "enemies": [slot(h) for h in use["enemies"] if slot(h)],
+                               "allies": [slot(h) for h in use["allies"] if slot(h)]})
+        # Balles sur héros : la démo en manque ou en compte en trop pour certaines armes (fusils à pompe,
+        # tourelles) ; on la recale sur le total de Valve, joueur par joueur.
+        self.bullet_scale = {}
+        for s, total in (hero_hits or {}).items():
+            seen = sum(self.bullets.get(s, {}).values())
+            if seen >= 30 and total:
+                self.bullet_scale[s] = min(2.0, max(0.5, total / seen))
+        # Balles par chargeur sur chaque intervalle entre deux relevés de Valve.
+        self.magazine = {}
+        for s, counts in (shot_counts or {}).items():
+            fired = self.shots.get(s, {})
+            rows, prev_t, prev_n = [], 0, 0
+            for t, n in counts:
+                frac = sum(f for sec, f in fired.items() if prev_t <= sec < t)
+                if frac >= MIN_MAGAZINE and n > prev_n:
+                    rows.append((prev_t, t, (n - prev_n) / frac))
+                prev_t, prev_n = t, n
+            self.magazine[s] = rows
+
+    def ult_ready(self, s: int, t: float) -> bool | None:
+        """L'ulti du joueur est-il prêt à l'instant t ? None si la démo ne le dit pas."""
+        u = self.ult.get(s)
+        if u is None:
+            return None
+        if u.get("trained") is None or t < u["trained"]:
+            return False
+        return not any(a <= t < b for a, b in u["down"])
+
+    def networth_at(self, s: int, t: float) -> int | None:
+        rows = self.networth.get(s) or []
+        best = None
+        for sec, nw in rows:
+            if sec > t:
+                break
+            best = nw
+        return best
+
+    def shots_fired(self, s: int, a: float, b: float) -> float | None:
+        """Balles tirées entre a et b (estimées : chargeurs vidés × balles par chargeur sur l'intervalle)."""
+        fired = self.shots.get(s)
+        mags = self.magazine.get(s)
+        if not fired or not mags:
+            return None
+        total = 0.0
+        for sec, frac in fired.items():
+            if a <= sec <= b:
+                ratio = next((r for t0, t1, r in mags if t0 <= sec < t1), None)
+                if ratio is None:  # pas d'intervalle exploitable : celui dont le milieu est le plus proche
+                    ratio = min(mags, key=lambda m: abs((m[0] + m[1]) / 2 - sec))[2]
+                total += frac * ratio
+        return total
+
+    def in_combat(self, s: int, t: float) -> bool:
+        lo, hi = int(t) - COMBAT_WINDOW_S, int(t) + COMBAT_WINDOW_S
+        return any(lo <= sec <= hi for d in (self.dealt.get(s, {}), self.taken.get(s, {})) for sec in d)
+
+    def bullet_hits(self, s: int, a: float, b: float) -> int:
+        n = sum(v for sec, v in self.bullets.get(s, {}).items() if a <= sec <= b)
+        return round(n * self.bullet_scale.get(s, 1.0))
+
+    def counts_as_aimed(self, cast: dict) -> bool:
+        """Capacité faite pour toucher un adversaire : l'ulti, ou une capacité qui inflige des dégâts aux héros dans
+        la plupart des parties et dont les effets suivent le lancer de près (pas un piège ni une invocation)."""
+        if cast["ult"]:
+            return True
+        if cast["ability"] not in self.offensive:
+            return False
+        bursts, direct = self.profile.get((cast["slot"], cast["ability"]), (0, 0))
+        return bursts < MIN_BURSTS or direct / bursts >= DIRECT_SHARE
 
 
 def zone(x: float, y: float, lanes: list[dict]) -> str:
@@ -84,12 +205,13 @@ def match_kills(deaths: list[tuple], kill_events: dict, demo: dict | None, hero_
     return out
 
 
-def death_context(kills: list[dict], team_of: dict[int, int], paths: dict) -> None:
+def death_context(kills: list[dict], team_of: dict[int, int], paths: dict, replay: Replay | None = None) -> None:
     """Ajoute à chaque kill la distance du plus proche allié vivant de la victime, et le nombre d'alliés et
     d'adversaires vivants à moins de ALONE_DISTANCE, à la seconde de la mort : une mort loin de tout allié est une
-    mort isolée."""
+    mort isolée. Avec la démo, dit aussi si la victime meurt avec son ulti prêt."""
     for k in kills:
         here = _pos(paths, k["victim"], max(k["t"] - 1, 0))
+        k["ult_ready"] = replay.ult_ready(k["victim"], k["t"] - 1) if replay else None
         k["ally_distance"], k["allies_near"], k["enemies_near"] = None, None, None
         if not here:
             continue
@@ -110,7 +232,7 @@ def death_context(kills: list[dict], team_of: dict[int, int], paths: dict) -> No
         k["enemies_near"] = enemies
 
 
-def fights(kills: list[dict], team_of: dict[int, int], paths: dict, demo: dict | None,
+def fights(kills: list[dict], team_of: dict[int, int], paths: dict, replay: Replay | None,
            lanes: list[dict]) -> list[dict]:
     """Combats : kills enchaînés à moins de FIGHT_GAP_S et FIGHT_RADIUS du précédent. Un combat d'au moins
     deux kills devient un moment d'équipe ; un kill isolé reste un kill."""
@@ -124,9 +246,6 @@ def fights(kills: list[dict], team_of: dict[int, int], paths: dict, demo: dict |
                 groups[-1].append(i)
                 continue
         groups.append([i])
-    dealt = {int(h): dict(map(tuple, v)) for h, v in ((demo or {}).get("damage") or {}).get("dealt", {}).items()}
-    taken = {int(h): dict(map(tuple, v)) for h, v in ((demo or {}).get("damage") or {}).get("taken", {}).items()}
-    slot_hero = {s: h for h, s in (demo or {}).get("_hero_slot", {}).items()}
     out = []
     for n, g in enumerate(groups):
         ks = [kills[i] for i in g]
@@ -146,35 +265,125 @@ def fights(kills: list[dict], team_of: dict[int, int], paths: dict, demo: dict |
                     if p and p[2] > 0 and math.hypot(p[0] - cx, p[1] - cy) <= NEAR_FIGHT:
                         present.add(slot)
                         break
+        present &= set(team_of)
         start = max(first - 5, 0)
-        if dealt:
-            heroes = [slot_hero[s] for s in present if s in slot_hero]
+        if replay and replay.dealt:
             active = first
             for s in range(first, max(first - FIGHT_LEAD_S, 0) - 1, -1):
-                if any(dealt.get(h, {}).get(s, 0) for h in heroes):
+                if any(replay.dealt.get(h, {}).get(s, 0) for h in present):
                     active = s
                 elif active - s > FIGHT_QUIET_S:
                     break
             start = active
             if out:
                 start = max(start, out[-1]["end"] + 1)
-        damage = {}
-        if dealt:
-            for s in present:
-                h = slot_hero.get(s)
-                if h is None:
-                    continue
-                damage[s] = [sum(v for sec, v in dealt.get(h, {}).items() if start <= sec <= last),
-                             sum(v for sec, v in taken.get(h, {}).items() if start <= sec <= last)]
         deaths_by_team = [sum(1 for k in ks if team_of.get(k["victim"]) == team) for team in (0, 1)]
         d0 = [k["d0"] for k in ks if k["d0"] is not None]
-        out.append({"id": n + 1, "start": int(start), "end": int(last), "kills": g, "deaths": deaths_by_team,
-                    "zone": zone(cx, cy, lanes) if cx is not None else None,
-                    "x": None if cx is None else round(cx), "y": None if cy is None else round(cy),
-                    "players": sorted(present), "damage": {str(k): v for k, v in damage.items()},
-                    "d0": sum(d0) if d0 else None})
+        fight = {"id": n + 1, "start": int(start), "end": int(last), "kills": g, "deaths": deaths_by_team,
+                 "zone": zone(cx, cy, lanes) if cx is not None else None,
+                 "x": None if cx is None else round(cx), "y": None if cy is None else round(cy),
+                 "players": sorted(present), "damage": {}, "d0": sum(d0) if d0 else None,
+                 "setup": setup(int(start), present, team_of, paths, replay)}
+        if replay:
+            fight.update(fight_details(fight, present, team_of, replay))
+        out.append(fight)
         for i in g:
             kills[i]["fight"] = n + 1
+    return out
+
+
+def setup(start: int, present: set[int], team_of: dict[int, int], paths: dict, replay: Replay | None) -> dict:
+    """Mise en place d'un combat, pour chaque équipe : présents, morts au début, absents (vivants mais ailleurs),
+    ultis prêts parmi les présents et net worth de toute l'équipe (démo)."""
+    out = {"present": [[], []], "dead": [[], []], "away": [[], []], "ults_ready": None, "networth": None}
+    for slot, team in sorted(team_of.items()):
+        p = _pos(paths, slot, start)
+        if slot in present:
+            out["present"][team].append(slot)
+        elif p is not None and p[2] <= 0:
+            out["dead"][team].append(slot)
+        else:
+            out["away"][team].append(slot)
+    if replay:
+        out["ults_ready"] = [[s for s in out["present"][k] if replay.ult_ready(s, start)] for k in (0, 1)]
+        worth = [[replay.networth_at(s, start) for s, team in team_of.items() if team == k] for k in (0, 1)]
+        if all(v is not None for team in worth for v in team):
+            out["networth"] = [sum(team) for team in worth]
+    return out
+
+
+def fight_details(fight: dict, present: set[int], team_of: dict[int, int], replay: Replay) -> dict:
+    """Ce que la démo dit d'un combat : qui engage, sur qui va le focus, la précision et les capacités de chacun."""
+    a, b = fight["start"], fight["end"]
+    hits = [h for h in replay.hits if a <= h[0] <= b and h[1] in present and h[2] in present]
+    engage = None
+    if hits:
+        first = min(h[0] for h in hits)
+        top = max((h for h in hits if h[0] == first), key=lambda h: h[4])
+        engage = {"t": first, "slot": top[1], "victim": top[2], "ability": top[3]}
+    focus = [{}, {}]  # équipe -> {cible: dégâts}
+    for _, sa, sv, _, dmg, _ in hits:
+        focus[team_of[sa]][str(sv)] = focus[team_of[sa]].get(str(sv), 0) + dmg
+    stats = {}
+    for s in sorted(present):
+        dealt = sum(v for sec, v in replay.dealt.get(s, {}).items() if a <= sec <= b)
+        taken = sum(v for sec, v in replay.taken.get(s, {}).items() if a <= sec <= b)
+        bullets = replay.bullet_hits(s, a, b)
+        fired = replay.shots_fired(s, a, b)
+        casts = [c for c in replay.casts if c["slot"] == s and a - 2 <= c["t"] <= b and replay.counts_as_aimed(c)]
+        ult_casts = [c for c in replay.casts if c["slot"] == s and c["ult"] and a - 2 <= c["t"] <= b]
+        ready = replay.ult_ready(s, a)
+        ult = "used" if ult_casts else "held" if ready else "down" if ready is False else None  # held : prêt, pas lancé
+        stats[str(s)] = {"dealt": dealt, "taken": taken, "bullets": bullets,
+                         "shots": round(fired) if fired is not None else None,
+                         "casts": len(casts), "landed": sum(1 for c in casts if c["enemies"]), "ult": ult,
+                         "ult_hits": max((len(c["enemies"]) for c in ult_casts), default=None)}
+    return {"engage": engage, "focus": focus, "stats": stats,
+            "damage": {k: [v["dealt"], v["taken"]] for k, v in stats.items()}}
+
+
+def conversion(fight_list: list[dict], gains: list[tuple]) -> None:
+    """Ajoute à chaque combat les objectifs pris dans la minute qui suit sa fin : (instant, type, équipe)."""
+    for f in fight_list:
+        f["conversion"] = [[t, kind, team] for t, kind, team in sorted(gains)
+                           if f["end"] < t <= f["end"] + CONVERSION_S and team is not None]
+
+
+def aim(replay: Replay | None, shot_stats: dict[int, list], team_of: dict[int, int]) -> dict:
+    """Précision de chaque joueur sur la partie.
+
+    Balles (métadonnées, toute partie) : tirs, tirs qui touchent (toutes cibles), balles qui touchent un héros,
+    headshots sur les héros, et la précision par intervalle entre deux relevés. Capacités (démo) : pour chaque
+    capacité faite pour toucher un adversaire, les lancers en combat et ceux qui touchent au moins un héros adverse.
+
+    shot_stats : emplacement -> [(instant, tirs touchés, tirs manqués, balles sur héros, headshots)], cumulés.
+    """
+    out = {}
+    for s in team_of:
+        rows = shot_stats.get(s) or []
+        entry = {"shots": None, "hit": None, "hero_hits": None, "crits": None, "phases": [], "abilities": []}
+        if rows:
+            t_end, hit, miss, hero_hits, crits = rows[-1]
+            entry.update(shots=hit + miss, hit=hit, hero_hits=hero_hits, crits=crits)
+            prev = (0, 0, 0)
+            for t, h, m, _, _ in rows:
+                n = (h + m) - (prev[1] + prev[2])
+                if n >= 50:
+                    entry["phases"].append([prev[0], t, round((h - prev[1]) / n, 4), n])
+                prev = (t, h, m)
+        if replay:
+            per = {}
+            for c in replay.casts:
+                if c["slot"] != s or not replay.counts_as_aimed(c):
+                    continue
+                if not (c["enemies"] or replay.in_combat(s, c["t"])):
+                    continue  # lancer hors combat (farm, déplacement) : ne compte pas
+                e = per.setdefault(c["ability"], {"ability": c["ability"], "ult": c["ult"], "casts": 0, "landed": 0, "heroes": 0})
+                e["casts"] += 1
+                e["landed"] += 1 if c["enemies"] else 0
+                e["heroes"] += len(c["enemies"])
+            entry["abilities"] = sorted(per.values(), key=lambda e: (not e["ult"], -e["casts"]))
+        out[str(s)] = entry
     return out
 
 
@@ -210,6 +419,8 @@ def ability_highlights(demo: dict | None, kills: list[dict], hero_slot: dict[int
             continue
         enemies = [hero_slot[h] for h in use["enemies"] if h in hero_slot]
         allies = [hero_slot[h] for h in use["allies"] if h in hero_slot]
+        if not use["ult"] and len(enemies) < MIN_MULTI_HIT and len(allies) < MIN_ALLIES:
+            continue
         follow = [i for i, k in enumerate(kills)
                   if k["victim"] in enemies and k["killer"] is not None and team_of.get(k["killer"]) == team_of[slot]
                   and use["t"] <= k["t"] <= (use.get("end") or use["t"]) + ULT_FOLLOW_S]
@@ -256,22 +467,34 @@ def demo_objectives(demo: dict | None, hero_slot: dict[int, int]) -> dict:
 
 
 def build(players: list[dict], deaths: list[tuple], events: list[tuple], objective_rows: list[tuple],
-          paths: dict, demo: dict | None, lanes: list[dict]) -> dict:
+          paths: dict, demo: dict | None, lanes: list[dict], shot_stats: dict | None = None,
+          weapon_ids=frozenset(), offensive=frozenset(), bosses: list[tuple] = ()) -> dict:
     """Tous les moments de la partie, pour la page.
 
     players : {slot, team, hero_id}. events : (event_id, t, kind, d0, loser_slot, category, loser_team 0/1).
-    paths : emplacement -> {x, y, hp} à la seconde, en unités du jeu.
+    paths : emplacement -> {x, y, hp} à la seconde, en unités du jeu. shot_stats : voir aim(). bosses : (instant,
+    équipe qui tue le Mid-Boss).
     """
     team_of = {p["slot"]: p["team"] for p in players}
     hero_slot = {p["hero_id"]: p["slot"] for p in players}
+    replay = None
     if demo is not None:
-        demo = dict(demo, _hero_slot=hero_slot)
+        counts = {s: [(t, h + m) for t, h, m, _, _ in rows] for s, rows in (shot_stats or {}).items()}
+        hero_hits = {s: rows[-1][3] for s, rows in (shot_stats or {}).items() if rows}
+        replay = Replay(demo, hero_slot, team_of, weapon_ids, offensive, counts, hero_hits)
     kill_events = {(loser, t): (eid, d0) for eid, t, kind, d0, loser, _, _ in events if kind == "kill"}
     structure_events = {(t, cat, team): (eid, d0) for eid, t, kind, d0, _, cat, team in events if kind == "structure"}
     kills = match_kills(deaths, kill_events, demo, hero_slot, paths)
-    death_context(kills, team_of, paths)
-    fight_list = fights(kills, team_of, paths, demo, lanes)
+    death_context(kills, team_of, paths, replay)
+    fight_list = fights(kills, team_of, paths, replay, lanes)
+    structures = objectives(objective_rows, structure_events)
+    neutral = demo_objectives(demo, hero_slot)
+    gains = ([(o["t"], o["category"], 1 - o["owner"]) for o in structures]
+             + [(t, "midboss", team) for t, team in bosses]
+             + [(r["t"], "rift", r["team"]) for r in neutral["rifts"] if r["captured"]]
+             + [(u["t"], "urn", u["team"]) for u in neutral["urn"] if u["delivered"]])
+    conversion(fight_list, gains)
     highlights = multi_kills(kills) + ability_highlights(demo, kills, hero_slot, team_of) + parries(demo, hero_slot)
-    return {"kills": kills, "fights": fight_list, "structures": objectives(objective_rows, structure_events),
-            "highlights": sorted(highlights, key=lambda h: (h["t"], h["slot"])), **demo_objectives(demo, hero_slot),
-            "demo": demo is not None}
+    return {"kills": kills, "fights": fight_list, "structures": structures,
+            "highlights": sorted(highlights, key=lambda h: (h["t"], h["slot"])), **neutral,
+            "aim": aim(replay, shot_stats or {}, team_of), "demo": demo is not None}

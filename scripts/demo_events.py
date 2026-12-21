@@ -3,11 +3,14 @@
 La démo enregistre chaque coup, chaque capacité lancée et chaque effet appliqué. On en garde ce que les
 métadonnées ne donnent pas, ou seulement à 3 minutes près :
 
-- chaque utilisation d'une capacité (l'ulti à chaque fois ; les autres quand elles touchent au moins
-  MIN_MULTI_HIT héros adverses ou MIN_ALLIES alliés) : début, héros adverses touchés (dégâts ou effet), alliés
-  affectés, dégâts ;
+- chaque lancer d'une capacité de signature : début, héros adverses touchés (dégâts ou effet), alliés affectés,
+  dégâts ;
 - chaque kill : tueur, victime, assistants exacts, capacité ou arme du coup fatal ;
-- les dégâts entre héros adverses, seconde par seconde (infligés et subis par chaque héros) ;
+- les dégâts entre héros adverses, seconde par seconde, par tireur, cible et capacité (avec le nombre de coups) ;
+- les tirs : part du chargeur vidée par seconde (la démo n'a pas de compteur de tirs ; le niveau du chargeur est
+  enregistré à chaque tick) ;
+- l'ulti de chaque héros : quand il est appris, et chaque période où il est en recharge ;
+- toutes les 5 secondes, le net worth de chaque héros (le champ des souls non dépensées reste à 0 dans les démos) ;
 - les Rifts (apparition, capture, équipe, voie), l'Urne (porteur, livraison), le Mid-Boss (mort, chaque cristal
   cassé et par quelle équipe) et les parades réussies.
 
@@ -30,10 +33,10 @@ from boon import Demo
 from demo_extract import download_demo, get_json
 from lake import data_dir, utf8_output
 
-VERSION = 2
-MIN_MULTI_HIT = 3        # une capacité autre que l'ulti compte si elle touche au moins 3 héros adverses
-MIN_ALLIES = 3           # ... ou si elle agit sur au moins 3 alliés (soin, bouclier, téléportation…)
+VERSION = 4
+DIRECT_S = 3.0           # un effet qui commence à moins de 3 s d'un lancer en est la suite directe
 CAST_WINDOW_S = 8.0      # effets rattachés au lancer le plus proche, à 8 s au plus
+ECONOMY_STEP_S = 5       # pas des relevés de net worth
 URN_DELIVERY_RADIUS = 600.0
 DEMO_TEAMS = {2: 0, 3: 1}  # équipes de la démo -> équipes des métadonnées
 
@@ -68,12 +71,17 @@ class Clock:
         return self.cache[tick]
 
 
-def ability_uses(demo: Demo, clock: Clock, team: dict[int, int], signatures: dict[int, list[int]]) -> list[dict]:
+def ability_uses(demo: Demo, clock: Clock, team: dict[int, int], signatures: dict[int, list[int]],
+                 profile: dict | None = None) -> list[dict]:
     """Chaque lancer d'une capacité de signature, avec les héros touchés.
 
     Un effet (dégât sur un héros, ou effet appliqué à un héros) est rattaché au lancer le plus proche de la même
     capacité, par le même héros, à CAST_WINDOW_S au plus. Le lancer d'une capacité canalisée est daté de sa fin
     dans la démo : l'instant retenu est le premier effet, ou le lancer s'il n'y en a pas.
+
+    profile (rempli si fourni) : héros -> capacité -> [salves d'effets, salves qui commencent à moins de DIRECT_S
+    d'un lancer]. Une salve regroupe les effets séparés de moins d'une seconde. Un piège ou une invocation agit
+    surtout longtemps après le lancer : la revue ne compte pas ses lancers sans effet immédiat comme des ratés.
     """
     wanted = {(h, a) for h, abilities in signatures.items() for a in abilities}
     ults = {(h, abilities[-1]) for h, abilities in signatures.items() if len(abilities) == 4}
@@ -93,6 +101,14 @@ def ability_uses(demo: Demo, clock: Clock, team: dict[int, int], signatures: dic
     out = []
     for (hero, ability), ticks in casts.items():
         eff = effects.filter((pl.col("hero") == hero) & (pl.col("ability_id") == ability)).sort("tick")
+        if profile is not None:
+            bursts, last = [], None
+            for tick in eff["tick"].to_list():
+                if last is None or tick - last > rate:
+                    bursts.append(tick)
+                last = tick
+            direct = sum(1 for b in bursts if min(abs(b - c) for c in ticks) <= DIRECT_S * rate)
+            profile.setdefault(str(hero), {})[str(ability)] = [len(bursts), direct]
         per_cast = {c: [] for c in ticks}
         for tick, _, _, target, dmg in eff.rows():
             nearest = min(ticks, key=lambda c: abs(c - tick))
@@ -102,8 +118,6 @@ def ability_uses(demo: Demo, clock: Clock, team: dict[int, int], signatures: dic
             enemies = {t for _, t, _ in hits if team.get(t) is not None and team[t] != team[hero]}
             allies = {t for _, t, _ in hits if t != hero and team.get(t) == team[hero]}
             is_ult = (hero, ability) in ults
-            if not is_ult and len(enemies) < MIN_MULTI_HIT and len(allies) < MIN_ALLIES:
-                continue
             start = clock(min([c] + [t for t, _, _ in hits]))
             if start is None:
                 continue
@@ -134,25 +148,91 @@ def kills(demo: Demo, clock: Clock) -> list[dict]:
     return out
 
 
-def damage_per_second(demo: Demo, clock: Clock, team: dict[int, int]) -> dict[str, dict[str, list]]:
-    """Dégâts entre héros adverses, par seconde de jeu : infligés par chaque héros (« dealt ») et subis par chaque
-    héros (« taken »). Listes creuses [seconde, dégâts]. Les combats se découpent ensuite à partir des kills."""
-    rows = demo.damage.filter((pl.col("victim_hero_id") > 0) & (pl.col("attacker_hero_id") > 0)).select(
-        "tick", "attacker_hero_id", "victim_hero_id", pl.col("damage").cast(pl.Int64)).rows()
-    dealt, taken = {}, {}
-    for tick, a, v, dmg in rows:
-        if dmg <= 0 or team.get(a) is None or team.get(v) is None or team[a] == team[v]:
-            continue
+def match_seconds(demo: Demo, clock: Clock, ticks: pl.Series) -> pl.Series:
+    """Seconde de jeu entière de chaque tick (None avant le début du jeu)."""
+    table = {t: clock(t) for t in ticks.unique().to_list()}
+    return ticks.map_elements(lambda t: None if table[t] is None else int(table[t]), return_dtype=pl.Int64)
+
+
+def hero_damage(demo: Demo, clock: Clock, team: dict[int, int]) -> list[list]:
+    """Dégâts entre héros adverses, par seconde de jeu, tireur, cible et capacité (ou arme) :
+    [seconde, tireur, cible, capacité, dégâts, coups]. Chaque balle qui touche est un coup, y compris celles qu'un
+    bouclier absorbe entièrement (0 dégât) : Valve les compte aussi dans ses balles sur héros."""
+    rows = demo.damage.filter((pl.col("victim_hero_id") > 0) & (pl.col("attacker_hero_id") > 0)
+                              & (pl.col("damage") >= 0)).select(
+        "tick", "attacker_hero_id", "victim_hero_id", "ability_id", pl.col("damage").cast(pl.Int64))
+    enemies = [(a, v) for a in team for v in team if team[a] != team[v]]
+    rows = rows.filter(pl.struct("attacker_hero_id", "victim_hero_id").is_in(
+        [{"attacker_hero_id": a, "victim_hero_id": v} for a, v in enemies]))
+    rows = rows.with_columns(match_seconds(demo, clock, rows["tick"]).alias("s")).drop_nulls("s")
+    agg = rows.group_by("s", "attacker_hero_id", "victim_hero_id", "ability_id").agg(
+        pl.col("damage").sum(), pl.len().alias("hits")).sort("s", "attacker_hero_id", "victim_hero_id")
+    return [list(r) for r in agg.rows()]
+
+
+def shots(demo: Demo, clock: Clock) -> dict[str, list]:
+    """Part du chargeur vidée par seconde, pour chaque héros : [seconde, fraction]. Une baisse du niveau du chargeur
+    entre deux ticks est un tir ; une hausse est un rechargement. Le nombre de balles par chargeur n'est pas dans la
+    démo : la revue le déduit des tirs comptés par Valve (métadonnées) sur chaque intervalle."""
+    pt = demo.player_ticks.select("tick", "hero_id", "ammo_fraction").drop_nulls().sort("hero_id", "tick")
+    pt = pt.with_columns((pl.col("ammo_fraction").shift(1).over("hero_id") - pl.col("ammo_fraction")).alias("drop"))
+    fired = pt.filter(pl.col("drop") > 1e-6)
+    fired = fired.with_columns(match_seconds(demo, clock, fired["tick"]).alias("s")).drop_nulls("s")
+    agg = fired.group_by("hero_id", "s").agg(pl.col("drop").sum()).sort("hero_id", "s")
+    out = {}
+    for hero, sec, frac in agg.rows():
+        out.setdefault(str(hero), []).append([sec, round(frac, 4)])
+    return out
+
+
+def ultimates(demo: Demo, clock: Clock) -> dict[str, dict]:
+    """Ulti de chaque héros : instant où il est appris, et périodes de recharge [lancer, de nouveau prêt].
+
+    À chaque tick, la démo donne deux valeurs sur l'horloge du serveur : l'instant où l'ulti sera de nouveau prêt
+    (la plus grande) et cet instant moins la durée de recharge. Un lancer repousse l'instant « prêt » de toute la
+    recharge ; un objet de réduction de recharge le rapproche, et un Refresher le ramène à maintenant. L'horloge du
+    serveur a un décalage constant avec le temps de jeu, estimé sur les lancers (prêt − recharge = lancer)."""
+    pt = demo.player_ticks.select("tick", "hero_id", "has_ultimate_trained", "ultimate_cooldown_start",
+                                  "ultimate_cooldown_end").sort("hero_id", "tick")
+    changes = pt.filter((pl.col("ultimate_cooldown_start") != pl.col("ultimate_cooldown_start").shift(1).over("hero_id"))
+                        | (pl.col("ultimate_cooldown_end") != pl.col("ultimate_cooldown_end").shift(1).over("hero_id")))
+    casts, offsets, previous = [], [], {}
+    for tick, hero, _, a, b in changes.rows():
+        ready_g, cast_g = max(a, b), min(a, b)
+        new_cast = cast_g > 0 and ready_g > previous.get(hero, 0.0) + 5
+        previous[hero] = ready_g
         t = clock(tick)
         if t is None:
             continue
-        s = int(t)
-        dealt.setdefault(a, {}).setdefault(s, 0)
-        dealt[a][s] += dmg
-        taken.setdefault(v, {}).setdefault(s, 0)
-        taken[v][s] += dmg
-    pack = lambda d: {str(h): [[s, v] for s, v in sorted(per.items())] for h, per in sorted(d.items())}  # noqa: E731
-    return {"dealt": pack(dealt), "taken": pack(taken)}
+        if new_cast:
+            offsets.append(cast_g - t)
+        casts.append((hero, t, ready_g, new_cast))
+    offset = sorted(offsets)[len(offsets) // 2] if offsets else 0.0
+    out = {}
+    trained = pt.filter(pl.col("has_ultimate_trained")).group_by("hero_id").agg(pl.col("tick").min())
+    for hero, tick in trained.rows():
+        out[str(hero)] = {"trained": clock(tick), "down": []}
+    for hero, t, ready_g, new_cast in casts:
+        if str(hero) not in out:
+            continue
+        down = out[str(hero)]["down"]
+        ready_s = round(max(ready_g - offset, t), 1)
+        if new_cast:
+            down.append([round(t, 1), ready_s])
+        elif down and down[-1][0] <= t <= down[-1][1]:
+            down[-1][1] = ready_s       # recharge raccourcie (objet, Refresher) pendant la période en cours
+    return out
+
+
+def economy(demo: Demo, clock: Clock) -> dict[str, list]:
+    """Toutes les ECONOMY_STEP_S secondes : [seconde, net worth] de chaque héros."""
+    step = ECONOMY_STEP_S * demo.tick_rate
+    pt = demo.player_ticks.select("tick", "hero_id", "gold_net_worth").filter(pl.col("tick") % step == 0)
+    pt = pt.with_columns(match_seconds(demo, clock, pt["tick"]).alias("s")).drop_nulls("s").sort("hero_id", "s")
+    out = {}
+    for _, hero, nw, sec in pt.rows():
+        out.setdefault(str(hero), []).append([sec, nw])
+    return out
 
 
 def rifts(demo: Demo, clock: Clock) -> list[dict]:
@@ -228,10 +308,14 @@ def extract(match_id: int, keep: bool = False) -> Path:
             names = (heroes.get(h) or {}).get("items") or {}
             signatures[h] = [by_class[names[k]] for k in ("signature1", "signature2", "signature3", "signature4")
                              if names.get(k) in by_class]
+        profile = {}
         events = {
             "version": VERSION, "match_id": match_id, "build": demo.build, "teams": {str(h): t for h, t in team.items()},
-            "abilities": ability_uses(demo, clock, team, signatures), "kills": kills(demo, clock),
-            "damage": damage_per_second(demo, clock, team), "rifts": rifts(demo, clock), "urn": urn(demo, clock, team),
+            "abilities": ability_uses(demo, clock, team, signatures, profile), "ability_profile": profile,
+            "kills": kills(demo, clock),
+            "hero_damage": hero_damage(demo, clock, team), "shots": shots(demo, clock),
+            "ultimates": ultimates(demo, clock), "economy": economy(demo, clock),
+            "rifts": rifts(demo, clock), "urn": urn(demo, clock, team),
             "mid_boss": mid_boss(demo, clock), "parries": parries(demo, clock),
         }
     finally:

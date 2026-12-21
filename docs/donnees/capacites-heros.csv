@@ -1,0 +1,177 @@
+ability_id,capacite,hero_id,hero,emplacement,parties,part_parties_touche_un_heros
+491391007,Napalm,1,Infernus,signature1,1700,0.999
+3516947824,Flame Dash,1,Infernus,signature2,1700,1.0
+1593133799,Afterburn,1,Infernus,signature3,1700,1.0
+1142270357,Concussive Combustion,1,Infernus,signature4,1700,0.955
+1065103387,Lightning Ball,2,Seven,signature1,1771,1.0
+1074714947,Static Charge,2,Seven,signature2,1771,0.999
+539192269,Power Surge,2,Seven,signature3,1771,1.0
+2061574352,Storm Cloud,2,Seven,signature4,1771,0.994
+537527508,Stake,3,Vindicta,signature1,1263,1.0
+1796564033,Flight,3,Vindicta,signature2,1263,0.999
+2048438176,Crow Familiar,3,Vindicta,signature3,1263,1.0
+775377419,Assassinate,3,Vindicta,signature4,1263,0.998
+715325746,Essence Bomb,4,Lady Geist,signature1,1149,0.999
+218284420,Life Drain,4,Lady Geist,signature2,1149,0.999
+3230530872,Malice,4,Lady Geist,signature3,1149,0.997
+1307289689,Soul Exchange,4,Lady Geist,signature4,1149,0.992
+4072270083,Siphon Life,6,Abrams,signature1,1493,1.0
+2824119765,Shoulder Charge,6,Abrams,signature2,1493,1.0
+715762406,Infernal Resilience,6,Abrams,signature3,1493,0.0
+509856396,Seismic Impact,6,Abrams,signature4,1493,0.972
+1999680326,Card Trick,7,Wraith,signature1,1058,1.0
+4147641675,Project Mind,7,Wraith,signature2,1058,0.0
+1842576017,Full Auto,7,Wraith,signature3,1058,0.999
+2981692841,Telekinesis,7,Wraith,signature4,1058,0.999
+3133377790,Mini Turret,8,McGinnis,signature1,651,0.998
+2142734020,Medicinal Specter,8,McGinnis,signature2,651,0.0
+1725685134,Spectral Wall,8,McGinnis,signature3,651,0.998
+3503044146,Heavy Barrage,8,McGinnis,signature4,651,0.957
+58655583,Pulse Grenade,10,Paradox,signature1,1307,1.0
+1366719170,Time Wall,10,Paradox,signature2,1307,0.0
+1128670012,Kinetic Carbine,10,Paradox,signature3,1307,1.0
+2917891787,Paradoxical Swap,10,Paradox,signature4,1307,0.995
+3760705623,Kinetic Pulse,11,Dynamo,signature1,1247,1.0
+2031714424,Quantum Entanglement,11,Dynamo,signature2,1247,0.0
+492030745,Rejuvenating Aurora,11,Dynamo,signature3,1247,0.0
+249410288,Singularity,11,Dynamo,signature4,1247,0.998
+18921423,Frost Grenade,12,Kelvin,signature1,479,1.0
+1963397252,Ice Path,12,Kelvin,signature2,479,0.0
+2351041382,Arctic Beam,12,Kelvin,signature3,479,1.0
+3826390464,Frozen Shelter,12,Kelvin,signature4,479,0.0
+2948410412,Sleep Dagger,13,Haze,signature1,2139,1.0
+2414191464,Smoke Bomb,13,Haze,signature2,2139,0.0
+1080948381,Fixation,13,Haze,signature3,2139,1.0
+731943444,Bullet Dance,13,Haze,signature4,2139,0.994
+1235098866,Powder Keg,14,Holliday,signature1,1047,0.999
+2240607294,Bounce Pad,14,Holliday,signature2,1047,0.953
+4179229681,Crackshot,14,Holliday,signature3,1047,0.999
+3190606822,Spirit Lasso,14,Holliday,signature4,1047,0.988
+3089858203,Exploding Uppercut,15,Bebop,signature1,1951,1.0
+2521902222,Sticky Bomb,15,Bebop,signature2,1951,1.0
+1928108461,Grapple Arm,15,Bebop,signature3,1951,1.0
+3832675871,Hyper Beam,15,Bebop,signature4,1951,0.988
+4131517918,Gloom Bombs,16,Calico,signature1,941,0.999
+1426567660,Leaping Slash,16,Calico,signature2,941,0.999
+1009029159,Ava,16,Calico,signature3,941,0.0
+2054144742,Return to Shadows,16,Calico,signature4,941,0.997
+548943648,Charged Shot,17,Grey Talon,signature1,749,0.999
+3452399392,Rain of Arrows,17,Grey Talon,signature2,749,0.0
+512733154,Spirit Snare,17,Grey Talon,signature3,749,0.997
+3242902780,Guided Owl,17,Grey Talon,signature4,749,0.996
+1454278799,Scorn,18,Mo & Krill,signature1,633,1.0
+2406758797,Burrow,18,Mo & Krill,signature2,633,1.0
+1914797280,Sand Blast,18,Mo & Krill,signature3,633,1.0
+1917840730,Combo,18,Mo & Krill,signature4,633,0.998
+2460791803,Serrated Knives,19,Shiv,signature1,1948,0.978
+1458044103,Slice and Dice,19,Shiv,signature2,1948,0.999
+1537272748,Bloodletting,19,Shiv,signature3,1948,0.0
+1835738020,Killing Blow,19,Shiv,signature4,1948,0.98
+4111222521,Entangling Thorns,20,Ivy,signature1,880,1.0
+1531378655,Kudzu Connection,20,Ivy,signature2,880,0.0
+3642273386,Stone Form,20,Ivy,signature3,880,0.994
+1247583368,Air Drop,20,Ivy,signature4,880,0.982
+2656490109,Alchemical Flask,25,Warden,signature1,1064,1.0
+2751689917,Willpower,25,Warden,signature2,1064,0.0
+1656913918,Binding Word,25,Warden,signature3,1064,0.993
+2702908623,Last Stand,25,Warden,signature4,1064,0.995
+3255651252,Power Slash,27,Yamato,signature1,963,0.999
+2566573207,Flying Slash,27,Yamato,signature2,963,1.0
+2366960452,Crimson Slash,27,Yamato,signature3,963,1.0
+3319782965,Shadow Transformation,27,Yamato,signature4,963,0.0
+3561817145,Ground Strike,31,Lash,signature1,1889,1.0
+2670099061,Grapple,31,Lash,signature2,1889,0.0
+519124136,Flog,31,Lash,signature3,1889,1.0
+397010810,Death Slam,31,Lash,signature4,1889,0.995
+3247040238,Splatter,35,Viscous,signature1,579,1.0
+3788152387,The Cube,35,Viscous,signature2,579,0.0
+1020817390,Puddle Punch,35,Viscous,signature3,579,1.0
+4206531918,Goo Ball,35,Viscous,signature4,579,0.99
+938149308,Barrage,50,Pocket,signature1,986,1.0
+1976701714,Flying Cloak,50,Pocket,signature2,986,1.0
+3747867012,Enchanter's Satchel,50,Pocket,signature3,986,1.0
+2954330093,Affliction,50,Pocket,signature4,986,0.997
+3733594387,Fire Scarabs,52,Mirage,signature1,428,1.0
+1336069669,Dust Devil,52,Mirage,signature2,428,0.993
+2221949202,Djinn's Mark,52,Mirage,signature3,428,1.0
+2604653402,Traveler,52,Mirage,signature4,428,0.0
+645773760,Screwjab Dagger,58,Vyper,signature1,564,1.0
+3428732129,Lethal Venom,58,Vyper,signature2,564,1.0
+1469918191,Slither,58,Vyper,signature3,564,0.0
+1594727071,Petrifying Bola,58,Vyper,signature4,564,0.998
+3156905386,Vexing Bolt,60,Sinclair,signature1,422,1.0
+12456023,Spectral Assistant,60,Sinclair,signature2,422,1.0
+2142213586,Rabbit Hex,60,Sinclair,signature3,422,0.0
+191022746,Audience Participation,60,Sinclair,signature4,422,0.0
+193508101,Rake,63,Mina,signature1,1406,0.999
+2398133749,Sanguine Retreat,63,Mina,signature2,1406,0.0
+1233782561,Love Bites,63,Mina,signature3,1406,1.0
+3379486147,Nox Nostra,63,Mina,signature4,1406,0.999
+3120550633,Rend,64,Drifter,signature1,1950,1.0
+1264175662,Stalker's Mark,64,Drifter,signature2,1950,1.0
+1033019133,Bloodscent,64,Drifter,signature3,1950,0.0
+1168182161,Eternal Night,64,Drifter,signature4,1950,0.0
+911307831,Consecrating Grenade,65,Venator,signature1,1516,0.999
+1764146857,Gutshot,65,Venator,signature2,1516,1.0
+11154161,Hex-Lined Snap Trap,65,Venator,signature3,1516,0.97
+2918874166,Ira Domini,65,Venator,signature4,1516,0.997
+2043074967,Pain Battery,66,Victor,signature1,1032,1.0
+3727084744,Jumpstart,66,Victor,signature2,1032,0.0
+1472593493,Aura of Suffering,66,Victor,signature3,1032,1.0
+3493884851,Shocking Reanimation,66,Victor,signature4,1032,0.997
+604448162,Bookwyrm,67,Paige,signature1,1543,0.999
+3553292912,Plot Armor,67,Paige,signature2,1543,0.0
+3054993162,Captivating Read,67,Paige,signature3,1543,0.999
+1841901343,Rallying Charge,67,Paige,signature4,1543,0.997
+103496908,Call Bell,69,The Doorman,signature1,748,1.0
+109766091,Doorway,69,The Doorman,signature2,748,0.0
+1719512318,Luggage Cart,69,The Doorman,signature3,748,0.999
+1703045691,Hotel Guest,69,The Doorman,signature4,748,0.999
+1841661392,Bashdown,72,Billy,signature1,1351,1.0
+1792773251,Rising Ram,72,Billy,signature2,1351,0.999
+3296031213,Blasted,72,Billy,signature3,1351,0.0
+3762861984,Chain Gang,72,Billy,signature4,1351,0.994
+3214055642,Jar of Dead,76,Graves,signature1,1456,1.0
+2001589780,Grasping Hands,76,Graves,signature2,1456,0.996
+629925354,Essence Theft,76,Graves,signature3,1456,0.0
+4110547059,Borrowed Decree,76,Graves,signature4,1456,1.0
+725153709,Disengaging Sigil,77,Apollo,signature1,806,1.0
+2006773718,Riposte,77,Apollo,signature2,806,0.999
+147493976,Flawless Advance,77,Apollo,signature3,806,0.996
+494112189,Itani Lo Sahn,77,Apollo,signature4,806,0.994
+2603013853,Strix Salvo,78,Deadman Danny,signature1,493,1.0
+1904698842,Chimera Mk1,78,Deadman Danny,signature2,493,1.0
+374042410,Jettison Fuel,78,Deadman Danny,signature3,493,1.0
+1026127931,Close The Deal,78,Deadman Danny,signature4,493,0.996
+3692321247,Pillow Toss,79,Rem,signature1,995,0.999
+1568845221,Tag Along,79,Rem,signature2,995,0.0
+536278136,Lil Helpers,79,Rem,signature3,995,0.991
+2396527575,Naptime,79,Rem,signature4,995,0.993
+1385849824,Slam Fire,80,Silver,signature1,1088,0.999
+2717130900,Boot Kick,80,Silver,signature2,1088,0.999
+3983754897,Entangling Bola,80,Silver,signature3,1088,0.999
+515791019,Lycan Curse,80,Silver,signature4,1088,0.0
+3443575800,Light Eater,81,Celeste,signature1,968,1.0
+1950738949,Dazzling Trick,81,Celeste,signature2,968,1.0
+1011349580,Radiant Daggers,81,Celeste,signature3,968,1.0
+2590796390,Shining Wonder,81,Celeste,signature4,968,0.998
+3002308408,Scrap Grenade,84,Rat King,signature1,917,1.0
+3681399397,Rat Swarm,84,Rat King,signature2,917,1.0
+690412829,Royal Pestments,84,Rat King,signature3,917,1.0
+1627989937,"Rule, Ratannia!",84,Rat King,signature4,917,0.989
+4011110259,Setup Bishop,85,Solomon,signature1,440,1.0
+4180486641,Kingside Knight,85,Solomon,signature2,440,0.0
+2424652896,Rook Battery,85,Solomon,signature3,440,1.0
+1389230689,Develop Queen,85,Solomon,signature4,440,0.998
+836615329,Living Ink,86,Violet,signature1,623,1.0
+3389503777,Flow State,86,Violet,signature2,623,0.995
+3612874202,Still Life,86,Violet,signature3,623,1.0
+2516700978,Abstract Landscape,86,Violet,signature4,623,0.995
+267712790,Leech Therapy,87,Nurse Harrow,signature1,729,1.0
+3621314027,Wretched Vapors,87,Nurse Harrow,signature2,729,0.0
+683490631,Healing Needles,87,Nurse Harrow,signature3,729,0.0
+3427093887,Lurking Terrors,87,Nurse Harrow,signature4,729,0.996
+1282689113,Threadsap,88,Baba,signature1,242,1.0
+3122124161,Granny Long Legs,88,Baba,signature2,242,0.996
+2003165630,Baba's Brew,88,Baba,signature3,242,0.992
+299875845,Feed The Birds,88,Baba,signature4,242,0.996
