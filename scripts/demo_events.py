@@ -21,6 +21,8 @@ héros ; ni nom ni identifiant Steam n'est écrit.
     .venv-demos/Scripts/python scripts/demo_events.py 157000000
 """
 
+from __future__ import annotations  # annotations polars non évaluées : les tests importent ce module sans polars
+
 import argparse
 import gzip
 import json
