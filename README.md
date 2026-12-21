@@ -18,7 +18,7 @@ Probabilité de victoire en cours de partie et *Win Probability Added* (WPA) par
 - [x] Partager chaque kill selon la contribution réelle au combat (dégâts, soins, contrôles), reconstituée à la seconde et vérifiée sur des démos : [docs/etude-partage-kills.md](docs/etude-partage-kills.md)
 - [x] Ce que valent les sauvetages de Quantum Entanglement (Dynamo) : [docs/etude-sauvetages.md](docs/etude-sauvetages.md)
 - [x] Ce que vaut chaque objet du magasin (WPA des objets), par héros et par moment d'achat : [docs/etude-objets.md](docs/etude-objets.md)
-- [x] Revue d'une partie, y compris une partie du jour : page HTML interactive (`scripts/match_review.py`)
+- [x] Revue d'une partie, y compris une partie du jour : page HTML interactive (`scripts/match_review.py`), avec les combats, les objectifs, les ultis et leurs cibles tirés de la démo de la partie
 
 ## Lancer le pipeline
 
@@ -50,6 +50,7 @@ Les tests tournent sur un match fictif construit à la main (`tests/conftest.py`
 - l'étude sur les joueurs : les trois règles de partage d'un kill, les composantes de variance, et un niveau estimé qui n'utilise que les parties précédentes ;
 - la lecture des métadonnées de Valve (décodage protobuf) et la reconstruction des contributions : matrice par tranche, recalage d'une trajectoire décalée, deux morts dans la même tranche, soins, conversion des contrôles en dégâts ;
 - la conversion des métadonnées d'une partie au format du data lake, pour la revue : rang moyen, rang absent, structures, Mid-Boss, objets, souls des assistances ;
+- les moments de la revue : combats (kills groupés dans le temps et l'espace, début lu dans les dégâts de la démo), multi-kills, kills qui suivent un ulti, morts isolées, rapprochement des kills de la démo et des métadonnées, Rifts, Urne et cristaux ;
 - les nouvelles variables du modèle (souls de chaque héros au dernier instantané, objets possédés à la seconde près) et le WPA des objets : comparaison à situation égale, achats annulés écartés ;
 - le nommage des fichiers extraits, qui ne doit pas confondre deux partitions, et le choix des fichiers source qui couvrent une période.
 
@@ -291,30 +292,43 @@ Les valeurs par objet et par héros sont publiées dans [`docs/donnees/`](docs/d
 
 ## Revue d'une partie
 
-![Revue d'une partie : contribution du joueur, probabilité de victoire, moments clés et chronologie](docs/img/revue-partie.png)
+![Revue d'une partie : les joueurs, la probabilité de victoire au fil de la partie avec les objectifs, et le bilan des objectifs](docs/img/revue-partie.png)
 
-`scripts/match_review.py` produit la revue d'une partie : une page HTML autonome, qui s'ouvre dans un navigateur sans connexion. On y choisit le joueur analysé, et elle montre :
+`scripts/match_review.py` produit la revue d'une partie : une page HTML autonome, qui s'ouvre dans un navigateur sans connexion. On clique sur un héros pour l'analyser. La page montre :
 
-- la probabilité de victoire de son équipe au fil de la partie, ou sa contribution cumulée ;
-- ses cinq moments clés : les gains et les pertes les plus importants qui lui sont crédités ;
-- la chronologie des kills, structures, Mid-Boss et Rejuvenator, avec la valeur de chacun ;
-- l'état de la partie à n'importe quel instant : probabilité de victoire, scores, souls, objets et positions sur une minicarte, avec une lecture accélérée ;
-- pour chaque kill, la part de chaque coéquipier selon ses dégâts, soins et contrôles pendant le combat fatal ;
-- chacun de ses achats, avec la valeur de l'objet pour son héros, tirée de l'étude des objets.
+- **la probabilité de victoire** de son équipe au fil de la partie, ou sa contribution cumulée. Les combats y sont marqués, et chaque objectif est placé au-dessus de la courbe (Guardians, Walkers, Base Guardians, Shrines, Patron, Mid-Boss, Rifts, Urnes), à la couleur de l'équipe qui en profite ;
+- **le bilan des objectifs** des deux équipes : kills, structures, Mid-Boss, cristaux, Rifts et Urnes livrées ;
+- **les moments clés de la partie** : les combats et les objectifs qui ont le plus fait bouger la probabilité de victoire. Un combat, c'est par exemple « Combat gagné · 5 kills pour 1 mort, entre les voies, +19,6 points », avec les héros tombés de chaque côté ;
+- **les moments clés du héros** : ses ultis et les héros qu'ils touchent (« Death Slam : 3 héros touchés, puis 1 kill dans la foulée »), ses multi-kills, et ses kills et morts qui ont le plus compté, avec la capacité ou l'objet du coup fatal. Une mort loin de tout allié porte la mention « isolé » ;
 
-![Revue d'une partie : les achats du joueur et la valeur de chaque objet pour son héros](docs/img/revue-achats.png)
+![Revue d'une partie : moments clés de la partie et du héros, avec les icônes du jeu](docs/img/revue-moments.png)
+
+- **l'état de la partie à n'importe quel instant**, sur la carte du jeu : position et santé de chaque héros, structures encore debout, Rift actif, kills récents. Les équipes s'affichent avec leurs objets, et la partie peut se lire en accéléré ;
+- **le détail de chaque moment** : kills d'un combat et dégâts infligés et subis par chaque héros, cibles et suites d'un ulti, part de chaque coéquipier dans un kill selon ses dégâts, soins et contrôles ;
+- **le bilan des 12 joueurs** : dégâts aux héros, dégâts subis, soins et boucliers donnés aux alliés, dégâts aux objectifs, last hits, précision et contribution ;
+- **la chronologie** de la partie, filtrable (kills, objectifs, héros choisi), et **les achats du héros** avec la valeur de chaque objet pour lui, tirée de l'étude des objets.
+
+![Revue d'une partie : l'état de la partie sur la carte du jeu, et le détail d'un ulti](docs/img/revue-carte.png)
+
+![Revue d'une partie : la chronologie et les achats du héros](docs/img/revue-achats.png)
 
 Dans la revue, un kill est partagé selon la contribution au combat plutôt qu'à égalité. L'étude précédente montre que cette règle n'est pas plus stable, mais elle décrit mieux qui a fait chaque kill, et c'est ce qu'une revue doit montrer.
 
 ```bash
+python -m venv .venv-demos && .venv-demos/Scripts/pip install -r requirements-demos.txt  # une fois, pour lire les démos
 python scripts/match_review.py <match_id> --ouvrir         # data/reviews/<match_id>.html, ouverte dans le navigateur
 python scripts/match_review.py <match_id> --joueur Dynamo  # joueur sélectionné à l'ouverture
 python scripts/match_review.py <match_id> --anonyme        # sans numéro de partie ni date
+python scripts/match_review.py <match_id> --sans-demo      # métadonnées seules
 ```
 
-La revue fonctionne pour toute partie que deadlock-api a enregistrée, y compris celles du jour. Le script télécharge le fichier de métadonnées de la partie (environ 1 Mo) et le convertit au format du data lake. Il applique ensuite le même SQL et le même modèle que le reste du projet. Sur 25 parties tirées au hasard, les tables obtenues sont identiques, ligne à ligne, à celles construites depuis le data lake. Le calcul prend environ une seconde.
+La revue fonctionne pour toute partie que deadlock-api a enregistrée, y compris celles du jour. Le script télécharge le fichier de métadonnées de la partie (environ 1 Mo) et le convertit au format du data lake. Il applique ensuite le même SQL et le même modèle que le reste du projet. Sur 25 parties tirées au hasard, les tables obtenues sont identiques, ligne à ligne, à celles construites depuis le data lake.
 
-La page ne contient aucun identifiant de compte : les joueurs y sont désignés par leur héros. `--compte` sélectionne un joueur par son identifiant sans l'écrire dans la page. Les revues restent dans `data/reviews/`, hors du dépôt. Le modèle a appris sur les parties classées du 5 novembre au 2 décembre : pour une partie récente, il ignore les patchs suivants, et le script prévient si la partie n'est pas une partie classée en mode Normal.
+**La démo de la partie** apporte ce que les métadonnées ne donnent pas, ou seulement à 3 minutes près : chaque ulti et les héros qu'il touche (par ses dégâts ou ses effets), la capacité de chaque coup fatal, les assistants exacts, les Rifts, l'Urne, chaque cristal du Mid-Boss et les dégâts entre héros seconde par seconde. `scripts/demo_events.py` la télécharge (environ 300 Mo), en extrait ces événements (quelques dizaines de Ko, dans `data/reviews/demos/`) puis l'efface. Il tourne dans l'environnement des démos (`.venv-demos`, ou l'interpréteur que donne `WPA_DEMO_PYTHON`). Une revue prend alors environ une minute, contre quelques secondes sans démo. Quand la démo n'est pas disponible, la page se construit avec les métadonnées seules : combats, objectifs et morts isolées restent, sans les ultis, les Rifts, l'Urne ni les cristaux.
+
+Les icônes des héros, des objets et des capacités et la carte viennent de l'API d'assets de deadlock-api. Elles sont gardées dans `data/reference/assets/` et intégrées à la page, qui n'appelle aucun serveur à l'affichage.
+
+La page ne contient ni identifiant de compte ni nom de joueur : les joueurs y sont désignés par leur héros. `--compte` sélectionne un joueur par son identifiant sans l'écrire dans la page. Les revues restent dans `data/reviews/`, hors du dépôt. Le modèle a appris sur les parties classées du 5 novembre au 2 décembre : pour une partie récente, il ignore les patchs suivants, et le script prévient si la partie n'est pas une partie classée en mode Normal.
 
 ## Ce que montrent les contrôles
 

@@ -9,13 +9,21 @@ puis passe par les mêmes étapes que le reste du projet :
 2. WPA (compute_wpa.run_wpa, modèle de models/) ;
 3. partage de chaque kill selon la contribution au combat fatal (kill_contribution.py : dégâts, soins et contrôles
    reconstitués à la seconde). Un kill sans contribution reconstituée garde la règle du projet ;
-4. une page HTML autonome (templates/review.html) : rien n'est chargé depuis Internet à l'affichage.
+4. les moments de la partie (review_moments.py) : combats, objectifs, kills, actions marquantes de chaque héros ;
+5. une page HTML autonome (templates/review.html), avec les icônes et la carte du jeu (review_assets.py) :
+   rien n'est chargé depuis Internet à l'affichage.
 
-La page ne contient aucun identifiant de compte : les joueurs y sont désignés par leur héros.
+Si la démo de la partie est disponible, demo_events.py en extrait les ultis et leurs cibles, la capacité de
+chaque coup fatal, les Rifts, l'Urne, les cristaux du Mid-Boss et les parades. Il tourne dans l'environnement
+des démos (requirements-demos.txt) : .venv-demos à la racine du projet, ou l'interpréteur que donne
+WPA_DEMO_PYTHON. Sans démo, la page se construit avec les seules métadonnées.
+
+La page ne contient aucun identifiant de compte ni nom de joueur : les joueurs y sont désignés par leur héros.
 
     python scripts/match_review.py 150000093                # data/reviews/150000093.html
     python scripts/match_review.py 150000093 --joueur Haze  # joueur sélectionné à l'ouverture
     python scripts/match_review.py 150000093 --anonyme      # sans numéro de partie ni date
+    python scripts/match_review.py 150000093 --sans-demo    # métadonnées seules
 
 `--compte` sélectionne le joueur par son identifiant de compte, qui ne sort pas de la machine.
 """
@@ -25,6 +33,9 @@ import csv
 import gzip
 import json
 import math
+import os
+import subprocess
+import sys
 import time
 import urllib.error
 import urllib.request
@@ -42,11 +53,16 @@ from item_study import HERO_ITEM_TABLE, ITEM_TABLE, META_TABLE, MIN_HOLD_S
 from kill_contribution import CONTRIBUTION_SCORE, anchors, indexer, reconstruct_match
 from lake import PROJECT_ROOT, REFERENCE_DIR, data_dir, utf8_output
 from match_metadata import USER_AGENT
+import review_moments
+from review_assets import item_catalog, page_assets
+from review_assets import map_assets as load_map_assets
 
 API_JSON = "https://api.deadlock-api.com/v1/matches/{}/metadata"
 TEMPLATE_PATH = PROJECT_ROOT / "templates" / "review.html"
 CURVE_STEP_S = 5  # pas de la courbe affichée, en plus des instants de chaque événement
-MAP_SIZE = 1000   # positions ramenées à une grille de 0 à MAP_SIZE
+MAP_SIZE = 1000   # positions ramenées à une grille de 0 à MAP_SIZE, dans le cadre de la minicarte du jeu
+MAP_RADIUS = 10752.0  # demi-côté de la carte en unités du jeu (API d'assets), si l'API est injoignable
+DEMO_VERSION = 2      # version des extractions de démo lues par cette page (demo_events.VERSION)
 
 # ECitadelTeamObjective (citadel_gcmessages_common.proto) : numéro -> nom utilisé par le data lake.
 OBJECTIVE_NAMES = {0: "Core", 1: "Tier1Lane1", 2: "Tier1Lane2", 3: "Tier1Lane3", 4: "Tier1Lane4", 5: "Tier2Lane1",
@@ -246,12 +262,12 @@ def item_values() -> tuple[dict, dict | None]:
     return values, meta
 
 
-def positions(mi: dict, duration: int) -> tuple[dict[int, dict], list[float]]:
-    """Position et santé de chaque joueur à chaque seconde de jeu (trajectoires recalées, voir kill_contribution),
-    sur une grille commune de 0 à MAP_SIZE. Renvoie aussi l'étendue de la carte en unités de jeu."""
+def world_paths(mi: dict, duration: int) -> dict[int, dict]:
+    """Position (unités du jeu) et santé (%) de chaque joueur à chaque seconde de jeu (trajectoires recalées, voir
+    kill_contribution)."""
     paths = {q["player_slot"]: q for q in (mi.get("match_paths") or {}).get("paths") or []}
     res = (mi.get("match_paths") or {}).get("x_resolution") or 16383
-    raw = {}
+    out = {}
     for p in mi["players"]:
         q = paths.get(p["player_slot"])
         if not q or not q["health"]:
@@ -260,19 +276,63 @@ def positions(mi: dict, duration: int) -> tuple[dict[int, dict], list[float]]:
         ii = np.array([idx(t)[0] for t in range(duration)])
         x = q["x_min"] + np.array(q["x_pos"])[ii] / res * (q["x_max"] - q["x_min"])
         y = q["y_min"] + np.array(q["y_pos"])[ii] / res * (q["y_max"] - q["y_min"])
-        raw[p["player_slot"]] = (x, y, np.array(q["health"])[ii])
-    if not raw:
-        return {}, []
-    lo = min(min(x.min(), y.min()) for x, y, _ in raw.values())
-    hi = max(max(x.max(), y.max()) for x, y, _ in raw.values())
-    scale = MAP_SIZE / max(hi - lo, 1.0)
-    out = {slot: {"x": np.round((x - lo) * scale).astype(int).tolist(),
-                  "y": np.round((y - lo) * scale).astype(int).tolist(),
-                  "hp": h.astype(int).tolist()} for slot, (x, y, h) in raw.items()}
-    return out, [float(lo), float(hi)]
+        out[p["player_slot"]] = {"x": x, "y": y, "hp": np.array(q["health"])[ii]}
+    return out
 
 
-def page_data(con, mi: dict, anonymous: bool) -> dict:
+def to_map(x, y, radius: float):
+    """Unités du jeu -> grille 0..MAP_SIZE de la minicarte (x vers la droite, y vers le bas)."""
+    return (np.round((np.asarray(x) + radius) / (2 * radius) * MAP_SIZE).astype(int),
+            np.round((0.5 - np.asarray(y) / (2 * radius)) * MAP_SIZE).astype(int))
+
+
+def page_paths(world: dict[int, dict], radius: float) -> dict[str, dict]:
+    out = {}
+    for slot, p in world.items():
+        px, py = to_map(p["x"], p["y"], radius)
+        out[str(slot)] = {"x": px.tolist(), "y": py.tolist(), "hp": p["hp"].astype(int).tolist()}
+    return out
+
+
+# --- Démo (facultative) --------------------------------------------------------------------------------
+
+def demo_python() -> str | None:
+    """Interpréteur de l'environnement des démos : WPA_DEMO_PYTHON, .venv-demos, ou celui-ci s'il a boon."""
+    if os.environ.get("WPA_DEMO_PYTHON"):
+        return os.environ["WPA_DEMO_PYTHON"]
+    for rel in (".venv-demos/Scripts/python.exe", ".venv-demos/bin/python"):
+        if (PROJECT_ROOT / rel).exists():
+            return str(PROJECT_ROOT / rel)
+    try:
+        import boon  # noqa: F401
+        return sys.executable
+    except ImportError:
+        return None
+
+
+def demo_events(match_id: int, use_demo: bool) -> dict | None:
+    """Événements extraits de la démo (data/reviews/demos/<id>.json.gz), en lançant l'extraction au besoin."""
+    path = review_dir() / "demos" / f"{match_id}.json.gz"
+    if not path.exists() and use_demo:
+        python = demo_python()
+        if python is None:
+            print("Démo ignorée : l'environnement des démos est absent (voir requirements-demos.txt).")
+            return None
+        proc = subprocess.run([python, "-X", "utf8", str(PROJECT_ROOT / "scripts" / "demo_events.py"), str(match_id)],
+                              env=dict(os.environ, PYTHONIOENCODING="utf-8"))
+        if proc.returncode != 0:
+            print("Démo indisponible : la revue se construit avec les métadonnées seules.")
+            return None
+    if not path.exists():
+        return None
+    events = json.loads(gzip.decompress(path.read_bytes()))
+    if events.get("version") != DEMO_VERSION:
+        print(f"Extraction de démo d'une autre version ({events.get('version')}) : supprimer {path} pour la refaire.")
+        return None
+    return events
+
+
+def page_data(con, mi: dict, anonymous: bool, demo: dict | None = None) -> dict:
     heroes = {k: v["name"] for k, v in _names(REFERENCE_DIR / "heroes.csv", "hero_id").items()}
     items_ref = _names(REFERENCE_DIR / "items.csv", "item_id")
     scope = con.execute("SELECT team0_won, end_t, core_owner FROM wpa_scope").fetchone()
@@ -298,14 +358,23 @@ def page_data(con, mi: dict, anonymous: bool) -> dict:
         bought = con.execute("""SELECT t, item_id, sold_time_s FROM items
                                 WHERE player_slot = ? AND item_type = 'upgrade' ORDER BY t""", [slot]).fetchall()
         players.append({
-            "slot": slot, "team": int(team[-1]), "hero": heroes.get(hero_id, f"Héros {hero_id}"),
+            "slot": slot, "team": int(team[-1]), "hero_id": hero_id, "hero": heroes.get(hero_id, f"Héros {hero_id}"),
             "kills": kills, "deaths": deaths, "assists": assists, "net_worth": net_worth, "abandon_t": abandon,
             "snapshots": [list(s) for s in snaps],
             "items": [[t, item_id, sold, value_of(hero_id, item_id, t, sold)] for t, item_id, sold in bought]})
-    used = {i[1] for p in players for i in p["items"]}
-    items = {str(i): {"name": items_ref[i]["name"], "tier": int(items_ref[i]["tier"] or 0),
-                      "slot": items_ref[i]["slot"], "cost": int(items_ref[i]["cost"] or 0)}
-             for i in used if i in items_ref}
+
+    # Bilan de fin de partie de chaque joueur : dernier relevé de Valve.
+    final = {}
+    for q in mi["players"]:
+        last = (q.get("stats") or [{}])[-1]
+        hits, misses = last.get("shots_hit") or 0, last.get("shots_missed") or 0
+        final[q["player_slot"]] = {
+            "hero_damage": last.get("player_damage") or 0, "damage_taken": last.get("player_damage_taken") or 0,
+            "ally_healing": (last.get("teammate_healing") or 0) + (last.get("teammate_barriering") or 0),
+            "objective_damage": last.get("boss_damage") or 0, "last_hits": q.get("last_hits") or 0,
+            "denies": q.get("denies") or 0, "accuracy": hits / (hits + misses) if hits + misses else None}
+    for pl in players:
+        pl["final"] = final.get(pl["slot"])
 
     deaths = [list(r) for r in con.execute("""
         SELECT t, victim_slot, killer_slot, death_duration_s FROM deaths ORDER BY t""").fetchall()]
@@ -320,11 +389,12 @@ def page_data(con, mi: dict, anonymous: bool) -> dict:
             SELECT event_id, t, kind, gain_team, actor_slot, loser_slot, category, d0 FROM wpa_event_values
             ORDER BY t, event_id""").fetchall():
         events.append({"id": event_id, "t": t, "kind": kind, "team": int(gain_team[-1]) if gain_team else None,
-                       "actor": actor, "loser": loser, "label": STRUCTURE_NAMES.get(category), "d0": d0})
+                       "actor": actor, "loser": loser, "category": category, "label": STRUCTURE_NAMES.get(category),
+                       "d0": d0})
     end = con.execute("SELECT end_t, delta FROM wpa_end").fetchone()
     if end:
         events.append({"id": 0, "t": int(end[0]), "kind": "fin", "team": None if core_owner is None else
-                       1 - int(core_owner[-1]), "actor": None, "loser": None,
+                       1 - int(core_owner[-1]), "actor": None, "loser": None, "category": "core",
                        "label": "Patron" if core_owner else None, "d0": end[1]})
 
     contributions = {}
@@ -338,7 +408,48 @@ def page_data(con, mi: dict, anonymous: bool) -> dict:
     draft = con.execute("SELECT wp FROM wpa_wp WHERE t = 0").fetchone()[0]
     wp = [[int(t), float(w)] for t, w in con.execute("SELECT t, wp FROM review_wp").fetchall()]
     wp.append([end_t, 1.0 if team0_won else 0.0])
-    paths, extent = positions(mi, int(match[2]))
+
+    # Moments : combats, objectifs, kills et actions marquantes (review_moments.py).
+    map_info = load_map_assets()
+    radius = map_info["radius"] if map_info else MAP_RADIUS
+    world = world_paths(mi, int(match[2]))
+    loser_events = con.execute("""
+        SELECT event_id, t, kind, d0, loser_slot, category, loser_team FROM wpa_event_values""").fetchall()
+    moments = review_moments.build(
+        [{"slot": p["slot"], "team": p["team"], "hero_id": p["hero_id"]} for p in players],
+        [tuple(d) for d in deaths],
+        [(e, t, k, d0, ls, c, int(lt[-1]) if lt else None) for e, t, k, d0, ls, c, lt in loser_events],
+        [(o, c, int(w[-1]), t) for o, c, w, t in con.execute("""
+            SELECT objective, category, owner_team, destroyed_time_s FROM objectives
+            WHERE destroyed_time_s IS NOT NULL AND owner_team IN ('Team0', 'Team1')""").fetchall()],
+        world, demo, (map_info or {}).get("lanes") or [])
+    for k in moments["kills"]:  # positions de la page : grille de la minicarte
+        if k["x"] is not None:
+            px, py = to_map(k["x"], k["y"], radius)
+            k["mx"], k["my"] = int(px), int(py)
+    for f in moments["fights"]:
+        if f["x"] is not None:
+            px, py = to_map(f["x"], f["y"], radius)
+            f["mx"], f["my"] = int(px), int(py)
+
+    # Icônes : héros, objets achetés, capacités et armes des moments (dont le coup fatal de chaque kill).
+    catalog = item_catalog()
+    sources = {k["source"] for k in moments["kills"] if k["source"]} | {h["ability"] for h in moments["highlights"]
+                                                                         if h.get("ability")}
+    used = {i[1] for p in players for i in p["items"]} | {s for s in sources if (catalog.get(s) or {}).get("type") == "upgrade"}
+    assets = page_assets({p["hero_id"] for p in players}, used,
+                         {s for s in sources if (catalog.get(s) or {}).get("type") in ("ability", "weapon")})
+    items = {}
+    for i in used:
+        ref = items_ref.get(i)
+        if ref:
+            items[str(i)] = {"name": ref["name"], "tier": int(ref["tier"] or 0), "slot": ref["slot"],
+                             "cost": int(ref["cost"] or 0), "icon": (assets["items"].get(str(i)) or {}).get("icon")}
+    minimap = None
+    if map_info:
+        minimap = {"image": map_info["image"], "objectives": map_info["objectives"],
+                   "rifts": [[int(v) for v in to_map(x, y, radius)] for x, y in map_info["rifts"]],
+                   "urn_pads": [[int(v) for v in to_map(x, y, radius)] for x, y in map_info["urn_pads"]]}
 
     return {
         "match": {"id": None if anonymous else match[0],
@@ -347,7 +458,8 @@ def page_data(con, mi: dict, anonymous: bool) -> dict:
                   "draft_wp": draft},
         "players": players, "items": items, "item_study": study, "deaths": deaths, "objectives": objectives, "bosses": bosses,
         "events": events, "contributions": contributions, "credits": credits, "wp": wp,
-        "paths": {str(k): v for k, v in paths.items()}, "extent": extent,
+        "paths": page_paths(world, radius), "map": minimap,
+        "heroes": assets["heroes"], "abilities": assets["abilities"], "moments": moments,
         "generated": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
     }
 
@@ -387,6 +499,7 @@ def main() -> None:
     parser.add_argument("--anonyme", action="store_true", help="sans numéro de partie ni date")
     parser.add_argument("--sortie", type=Path, help="fichier HTML (défaut : data/reviews/<match_id>.html)")
     parser.add_argument("--ouvrir", action="store_true", help="ouvrir la page dans le navigateur")
+    parser.add_argument("--sans-demo", action="store_true", help="ne pas télécharger la démo (métadonnées seules)")
     args = parser.parse_args()
 
     start = time.monotonic()
@@ -396,7 +509,8 @@ def main() -> None:
               f"celle-ci (match_mode {mi.get('match_mode')}, game_mode {mi.get('game_mode')}) sort de ce cadre.")
     con = silver_from_metadata(mi)
     compute_review_tables(con, mi, load_wpa_model())
-    data = page_data(con, mi, args.anonyme)
+    demo = demo_events(args.match_id, not args.sans_demo)
+    data = page_data(con, mi, args.anonyme, demo)
     data["selected"] = choose_player(con, mi, args.joueur, args.compte)
     out = args.sortie or review_dir() / f"{args.match_id}.html"
     write_page(data, out)

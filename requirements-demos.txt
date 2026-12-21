@@ -1,4 +1,5 @@
-# Facultatif : extraction des démos (scripts/demo_extract.py), dans un environnement séparé.
+# Facultatif : lecture des démos (scripts/demo_events.py pour la revue, scripts/demo_extract.py), dans un
+# environnement séparé : python -m venv .venv-demos && .venv-demos/Scripts/pip install -r requirements-demos.txt
 boon-deadlock>=0.21
 polars>=1.0
 zstandard>=0.23
