@@ -198,6 +198,7 @@ select { font: inherit; color: inherit; background: var(--card); border: 1px sol
 .map-tools { display: flex; justify-content: center; margin-top: 8px; }
 .map-tools button[hidden] { display: none; }
 .hc.ult { box-shadow: 0 0 0 2px var(--card), 0 0 0 4px var(--accent); }
+.hc.ult-later { outline: 2px dashed var(--accent); outline-offset: 2px; }
 .hc.away { opacity: 0.4; }
 .report { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; margin-top: 8px; }
 .report h4 { font-size: 12px; font-weight: 500; color: var(--ink-3); margin: 16px 0 8px; }
@@ -218,6 +219,8 @@ select { font: inherit; color: inherit; background: var(--card); border: 1px sol
 .report td .who { display: inline-flex; align-items: center; gap: 8px; color: var(--ink); }
 .report td .who .hc { --s: 20px; border-width: 1.5px; }
 .report td.warn { color: var(--enemy-ink); }
+.report td.ultc { white-space: normal; min-width: 128px; }
+.report td.ultc .back { display: block; font-size: 11px; color: var(--ink-3); }
 .report tr.sep td { border-top: 1px solid var(--axis); }
 .line-item { display: flex; align-items: center; gap: 8px; padding: 4px 0; font-size: 13px; }
 
@@ -497,9 +500,9 @@ const DATA = /*__REVIEW_DATA__*/null;
     s.append(svg("use", { href: `#i-${name}` }));
     return s;
   }
-  function heroIcon(slot, { dead = false, size = null, title = null, ult = false, away = false } = {}) {
+  function heroIcon(slot, { dead = false, size = null, title = null, ult = false, ultLater = false, away = false } = {}) {
     const p = P[slot];
-    const n = el("span", { class: "hc " + (p ? side(p.team) : "") + (dead ? " dead" : "") + (ult ? " ult" : "") + (away ? " away" : ""),
+    const n = el("span", { class: "hc " + (p ? side(p.team) : "") + (dead ? " dead" : "") + (ult ? " ult" : "") + (ultLater ? " ult-later" : "") + (away ? " away" : ""),
       title: title ?? (p ? p.hero : "NPC"), style: size ? `--s:${size}px` : null });
     const info = p && DATA.heroes ? DATA.heroes[String(p.hero_id)] : null;
     if (info && info.icon) n.append(el("img", { src: info.icon, alt: "" }));
@@ -1283,9 +1286,13 @@ const DATA = /*__REVIEW_DATA__*/null;
   }
   function ultCell(st) {
     if (!st || st.ult == null) return el("td", { text: "—" });
-    if (st.ult === "used") return el("td", { text: st.ult_hits ? `Used · ${plural(st.ult_hits, "hit", "hits")}` : "Used · no hit", class: st.ult_hits ? null : "warn" });
-    if (st.ult === "held") return el("td", { class: "warn", text: "Ready, not used" });
-    return el("td", { text: "On cooldown" });
+    const back = st.ult_ready_from != null ? el("span", { class: "back", text: `back from cooldown at ${mmss(st.ult_ready_from)}` }) : null;
+    if (st.ult === "used") {
+      const hits = st.ult_hits ? plural(st.ult_hits, "hit", "hits") : "no hit";
+      return el("td", { class: "ultc" + (st.ult_hits ? "" : " warn") }, [`Used ${mmss(st.ult_at)} · ${hits}`, back]);
+    }
+    if (st.ult === "held") return el("td", { class: "ultc warn" }, ["Not used", back || el("span", { class: "back", text: "ready all fight" })]);
+    return el("td", { class: "ultc", text: "On cooldown" });
   }
   function fightReport(f) {
     const me = team(), them = 1 - me;
@@ -1295,20 +1302,22 @@ const DATA = /*__REVIEW_DATA__*/null;
       left.append(el("h4", { text: "Setup at the start" }));
       for (const k of [me, them]) {
         const ready = su.ults_ready ? new Set(su.ults_ready[k]) : null;
+        const later = new Map((su.ults_later ? su.ults_later[k] : []).map(([s2, t2]) => [s2, t2]));
         const bits = [`${su.present[k].length} in the fight`];
         if (su.dead[k].length) bits.push(`${su.dead[k].map(hero).join(", ")} dead`);
         if (su.away[k].length) bits.push(`${su.away[k].map(hero).join(", ")} elsewhere`);
-        if (ready) bits.push(`${plural(ready.size, "ult", "ults")} ready`);
+        if (ready) bits.push(`${plural(ready.size, "ult", "ults")} ready` + (later.size ? `, ${later.size} more during the fight` : ""));
         if (su.networth) bits.push(`${compact(su.networth[k])} souls`);
         left.append(el("div", { class: "setup-row" }, [
           el("span", { class: k === me ? "ally-ink" : "enemy-ink", text: k === me ? ours() : "Opponents" }),
-          el("span", { class: "icons" }, [...su.present[k].map((s) => heroIcon(s, { ult: ready ? ready.has(s) : false, title: hero(s) + (ready && ready.has(s) ? " · ult ready" : "") })),
+          el("span", { class: "icons" }, [...su.present[k].map((s) => heroIcon(s, { ult: ready ? ready.has(s) : false, ultLater: later.has(s),
+            title: hero(s) + (ready && ready.has(s) ? " · ult ready" : later.has(s) ? ` · ult ready at ${mmss(later.get(s))}` : ready ? " · ult on cooldown" : "") })),
             ...su.dead[k].map((s) => heroIcon(s, { dead: true, title: `${hero(s)} · dead` })), ...su.away[k].map((s) => heroIcon(s, { away: true, title: `${hero(s)} · elsewhere` }))]),
           el("span", { class: "muted", text: bits.join(" · ") })]));
       }
       if (su.networth) {
         const d = su.networth[me] - su.networth[them];
-        left.append(el("div", { class: "line-item muted", text: `${d >= 0 ? "Ahead" : "Behind"} by ${compact(Math.abs(d))} souls at the start. Amber ring: ultimate ready` }));
+        left.append(el("div", { class: "line-item muted", text: `${d >= 0 ? "Ahead" : "Behind"} by ${compact(Math.abs(d))} souls at the start. Amber ring: ultimate ready at the start; dashed: back from cooldown during the fight` }));
       }
     }
     left.append(el("h4", { text: "How it went" }));
@@ -1338,7 +1347,7 @@ const DATA = /*__REVIEW_DATA__*/null;
     }
     if (f.stats) {
       right.append(el("h4", { text: "Each hero in the fight" }));
-      const table = el("table", {}, [el("tr", {}, ["Hero", "Dealt", "Taken", "Bullets on heroes", "Abilities landed", "Ultimate"].map((h) => el("th", { text: h })))]);
+      const table = el("table", {}, [el("tr", {}, ["Hero", "Dealt", "Taken", "Bullets hit", "Abilities hit", "Ultimate"].map((h) => el("th", { text: h })))]);
       const rows = Object.entries(f.stats).map(([s, st]) => [Number(s), st]).filter((r) => P[r[0]])
         .sort((x, y) => (P[x[0]].team === me ? 0 : 1) - (P[y[0]].team === me ? 0 : 1) || y[1].dealt - x[1].dealt);
       let first = true, prevTeam = null;
@@ -1354,7 +1363,7 @@ const DATA = /*__REVIEW_DATA__*/null;
         table.append(tr);
       }
       right.append(table, el("div", { class: "muted", style: "font-size:12px;margin-top:8px",
-        text: "Bullets on heroes: bullets that hit a hero, out of an estimate of the bullets fired (magazine level in the replay, scaled to Valve's shot count). Abilities landed: casts that hit at least one opponent, for abilities made to hit one" }));
+        text: "Bullets hit: bullets that hit a hero, out of an estimate of the bullets fired (magazine level in the replay, scaled to Valve's shot count). Abilities hit: casts that hit at least one opponent, for abilities made to hit one. Ultimate: used during the fight, ready but not used, or on cooldown the whole fight" }));
     } else {
       right.append(el("div", { class: "sub", text: "Fight details need the match replay" }));
     }

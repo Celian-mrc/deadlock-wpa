@@ -102,6 +102,7 @@ def test_fight_report():
     assert f["stats"]["1"]["bullets"] == 5 and f["stats"]["1"]["ult"] == "used" and f["stats"]["1"]["ult_hits"] == 1
     assert f["stats"]["2"]["casts"] == 1 and f["stats"]["2"]["landed"] == 0
     assert f["stats"]["7"]["ult"] == "held"                         # prêt pendant le combat, pas lancé
+    assert f["stats"]["1"]["ult_at"] == 99 and f["stats"]["1"]["ult_ready_from"] is None
     rm.conversion(fights, [(130, "tier2", 0), (200, "rift", 0), (110, "urn", None)])
     assert f["conversion"] == [[130, "tier2", 0]]
 
@@ -197,3 +198,19 @@ def test_urn_delivery_is_read_from_the_position(monkeypatch):
     carries = urn_carries(rows, float, {31: 0, 63: 0, 60: 1})
     assert [(u["hero"], u["team"], u["end"], u["delivered"]) for u in carries] == [
         (31, 0, 130.0, True), (63, 0, 220.0, True), (60, 1, 310.0, False)]
+
+
+def test_ult_back_during_fight():
+    # En recharge au début du combat (98 s), de nouveau prête à 100 s, lancée à 101 s : « prête à 100 s, lancée ».
+    demo = {"hero_damage": [[98, 101, 107, 9, 100, 1], [101, 101, 107, 9, 100, 1]],
+            "ultimates": {"101": {"trained": 50, "down": [[60, 100]]}, "107": {"trained": 50, "down": [[60, 200]]}},
+            "abilities": [{"t": 101, "end": 101, "hero": 101, "ability": 55, "ult": True, "enemies": [107], "allies": [],
+                           "damage": {"107": 100}}]}
+    replay = rm.Replay(demo, HERO_SLOT, TEAM)
+    assert replay.ult_ready_from(1, 98, 102) == 100 and replay.ult_ready_from(7, 98, 102) is None
+    paths = still_paths({1: (-7000, 0), 7: (-7000, 0), 8: (-7000, 0)})
+    f = rm.fights([kill(102, 7, 1, x=-7000, y=0), kill(103, 8, 1, x=-7000, y=0)], TEAM, paths, replay, LANES)[0]
+    assert f["setup"]["ults_ready"][0] == [] and f["setup"]["ults_later"][0] == [[1, 100]]
+    st = f["stats"]["1"]
+    assert (st["ult"], st["ult_at"], st["ult_ready_from"], st["ult_hits"]) == ("used", 101, 100, 1)
+    assert f["stats"]["7"]["ult"] == "down"

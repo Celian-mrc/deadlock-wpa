@@ -103,6 +103,19 @@ class Replay:
             return False
         return not any(a <= t < b for a, b in u["down"])
 
+    def ult_ready_from(self, s: int, a: float, b: float) -> float | None:
+        """Instant où l'ulti, en recharge (ou pas encore appris) en a, redevient prêt avant b ; None sinon."""
+        u = self.ult.get(s)
+        if u is None or self.ult_ready(s, a) is not False:
+            return None
+        t = max(a, u["trained"]) if u.get("trained") is not None else None
+        if t is None:
+            return None
+        for lo, hi in u["down"]:
+            if lo <= t < hi:
+                t = hi
+        return t if t <= b and self.ult_ready(s, t) else None
+
     def networth_at(self, s: int, t: float) -> int | None:
         rows = self.networth.get(s) or []
         best = None
@@ -294,8 +307,10 @@ def fights(kills: list[dict], team_of: dict[int, int], paths: dict, replay: Repl
 
 def setup(start: int, present: set[int], team_of: dict[int, int], paths: dict, replay: Replay | None) -> dict:
     """Mise en place d'un combat, pour chaque équipe : présents, morts au début, absents (vivants mais ailleurs),
-    ultis prêts parmi les présents et net worth de toute l'équipe (démo)."""
-    out = {"present": [[], []], "dead": [[], []], "away": [[], []], "ults_ready": None, "networth": None}
+    ultis prêts au début parmi les présents et net worth de toute l'équipe (démo). Les ultis qui reviennent de
+    recharge pendant le combat sont ajoutés par fight_details (ults_later)."""
+    out = {"present": [[], []], "dead": [[], []], "away": [[], []], "ults_ready": None, "ults_later": None,
+           "networth": None}
     for slot, team in sorted(team_of.items()):
         p = _pos(paths, slot, start)
         if slot in present:
@@ -333,11 +348,18 @@ def fight_details(fight: dict, present: set[int], team_of: dict[int, int], repla
         casts = [c for c in replay.casts if c["slot"] == s and a - 2 <= c["t"] <= b and replay.counts_as_aimed(c)]
         ult_casts = [c for c in replay.casts if c["slot"] == s and c["ult"] and a - 2 <= c["t"] <= b]
         ready = replay.ult_ready(s, a)
-        ult = "used" if ult_casts else "held" if ready else "down" if ready is False else None  # held : prêt, pas lancé
+        ready_from = replay.ult_ready_from(s, a, b)  # en recharge au début, prêt avant la fin
+        # used : lancé ; held : prêt (au début ou en cours de combat) mais pas lancé ; down : en recharge tout du long.
+        ult = "used" if ult_casts else "held" if ready or ready_from is not None else "down" if ready is False else None
         stats[str(s)] = {"dealt": dealt, "taken": taken, "bullets": bullets,
                          "shots": round(fired) if fired is not None else None,
                          "casts": len(casts), "landed": sum(1 for c in casts if c["enemies"]), "ult": ult,
-                         "ult_hits": max((len(c["enemies"]) for c in ult_casts), default=None)}
+                         "ult_hits": max((len(c["enemies"]) for c in ult_casts), default=None),
+                         "ult_at": int(ult_casts[0]["t"]) if ult_casts else None,
+                         "ult_ready_from": int(ready_from) if ready_from is not None else None}
+    later = [[[int(s), v["ult_ready_from"]] for s, v in stats.items() if v["ult_ready_from"] is not None
+              and team_of[int(s)] == k] for k in (0, 1)]
+    fight["setup"]["ults_later"] = later
     return {"engage": engage, "focus": focus, "stats": stats,
             "damage": {k: [v["dealt"], v["taken"]] for k, v in stats.items()}}
 
