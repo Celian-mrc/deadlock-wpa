@@ -291,11 +291,11 @@ select { font: inherit; color: inherit; background: var(--card); border: 1px sol
 .zone-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; color: var(--ink-3); font-size: 12px; grid-column: 2 / -1; margin-top: 6px; }
 .zone-legend span { display: inline-flex; align-items: center; gap: 4px; }
 .zone-legend i { display: inline-block; width: 12px; height: 12px; border-radius: 2px; }
-:root { --z-jaune: #c99a00; --z-bleue: #1f8fc0; --z-verte: #3f9a35; --z-base0: #b3b6bc; --z-jungle0: #8d9097; --z-jungle1: #62656d; --z-base1: #373a41;
+:root { --z-jaune: #c99a00; --z-bleue: #1f8fc0; --z-verte: #3f9a35; --z-base0: #b3b6bc; --z-jungle0: #a678f0; --z-jungle1: repeating-linear-gradient(45deg, #5a3bc8 0 3px, #8466e0 3px 5px); --z-base1: #373a41;
         --z-dead: repeating-linear-gradient(135deg, #8c8c90 0 2px, transparent 2px 5px); --push-1: rgba(37, 125, 224, 0.45); --push-2: #257de0; --pull-1: rgba(236, 70, 71, 0.45); --pull-2: #ec4647; --mid: #e1e2e5; }
-:root[data-theme="dark"] { --z-jaune: #b28a1c; --z-bleue: #3aa0d0; --z-verte: #4fae43; --z-base0: #4d4f55; --z-jungle0: #72747b; --z-jungle1: #9b9da4; --z-base1: #c8cad0;
+:root[data-theme="dark"] { --z-jaune: #b28a1c; --z-bleue: #3aa0d0; --z-verte: #4fae43; --z-base0: #4d4f55; --z-jungle0: #6a4fd0; --z-jungle1: repeating-linear-gradient(45deg, #9f88ef 0 3px, #6a4fd0 3px 5px); --z-base1: #c8cad0;
         --z-dead: repeating-linear-gradient(135deg, #77777c 0 2px, transparent 2px 5px); --push-1: rgba(51, 140, 237, 0.5); --push-2: #338ced; --pull-1: rgba(235, 98, 99, 0.5); --pull-2: #eb6263; --mid: #303033; }
-@media (prefers-color-scheme: dark) { :root:where(:not([data-theme="light"])) { --z-jaune: #b28a1c; --z-bleue: #3aa0d0; --z-verte: #4fae43; --z-base0: #4d4f55; --z-jungle0: #72747b; --z-jungle1: #9b9da4; --z-base1: #c8cad0;
+@media (prefers-color-scheme: dark) { :root:where(:not([data-theme="light"])) { --z-jaune: #b28a1c; --z-bleue: #3aa0d0; --z-verte: #4fae43; --z-base0: #4d4f55; --z-jungle0: #6a4fd0; --z-jungle1: repeating-linear-gradient(45deg, #9f88ef 0 3px, #6a4fd0 3px 5px); --z-base1: #c8cad0;
         --z-dead: repeating-linear-gradient(135deg, #77777c 0 2px, transparent 2px 5px); --push-1: rgba(51, 140, 237, 0.5); --push-2: #338ced; --pull-1: rgba(235, 98, 99, 0.5); --pull-2: #eb6263; --mid: #303033; } }
 .macro-cols { display: grid; grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.5fr); gap: 32px; }
 .neutral-row { display: grid; grid-template-columns: 52px 20px minmax(0, 1fr); gap: 8px 12px; align-items: center; padding: 6px 0; border-top: 1px solid var(--line); font-size: 13px; }
@@ -1696,8 +1696,8 @@ const DATA = /*__REVIEW_DATA__*/null;
   }
 
   // --- Macro ---------------------------------------------------------------------------------------------
-  // Zones: lanes keep the game's lane colours; off the lanes, a grey ramp from our base (lightest) to the
-  // enemy base (darkest): the darker the cell, the deeper the hero is in enemy territory.
+  // Zones: lanes keep the game's lane colours; jungles are violet, plain on our half of the map and striped on
+  // the enemy half (the stripes keep the two apart without relying on colour); bases are greys, lighter at home.
   const own = (z, k) => Number(z.slice(z.indexOf(":") + 1)) === k;
   function zoneLabel(z, k) {
     if (z.startsWith("lane:")) return LANE_LABEL[z.slice(5)];
