@@ -33,7 +33,6 @@ from datetime import datetime, timezone
 
 import duckdb
 import joblib
-import numpy as np
 import pandas as pd
 
 from build_tables import DB_PATH, build_states
@@ -303,11 +302,11 @@ def compute_probabilities(con, model: dict, chunk: int = 4000) -> pd.DataFrame:
     for i in range(0, len(match_ids), chunk):
         con.execute("CREATE OR REPLACE TEMP TABLE wpa_chunk AS SELECT * FROM wpa_states WHERE match_id IN (SELECT unnest(?))",
                     [match_ids[i:i + chunk]])
-        states, context = load("wpa_chunk", con)
+        states, context, souls = load("wpa_chunk", con)
         unknown = {int(h) for col in ("t0_heroes", "t1_heroes") for lst in context[col] for h in lst} - set(model["heroes"])
         if unknown:
             raise SystemExit(f"Héros inconnus du modèle : {sorted(unknown)}. Relancer train_model.py.")
-        X = build_features(states, context, model["heroes"])
+        X = build_features(states, context, model["heroes"], souls)
         raw = predict_symmetric(lambda Z: pipe.predict_proba(with_time_interactions(Z[cols]))[:, 1], X)
         wp = (iso.predict(raw) + 1 - iso.predict(1 - raw)) / 2
         out.append(pd.DataFrame({"match_id": states["match_id"].to_numpy(), "t": states["t"].to_numpy(), "wp": wp}))

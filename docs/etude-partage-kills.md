@@ -1,6 +1,6 @@
 # Partager un kill selon la contribution au combat fatal
 
-*Généré par `scripts/kill_sharing_study.py` le 2026-12-20 19:11 UTC. Ne pas modifier à la main : relancer le script.*
+*Généré par `scripts/kill_sharing_study.py` le 2026-12-21 11:49 UTC. Ne pas modifier à la main : relancer le script.*
 
 ## Données
 
@@ -41,13 +41,13 @@ La fiabilité d'une partie est mesurée sur les 2,730 joueurs d'au moins 2 parti
 
 | Règle | Part du crédit des kills pour les coéquipiers du tueur | Fiabilité d'une partie (IC 95 %) | Écart avec la règle du projet (IC 95 %) | Parties pour 0,8 | Pair / impair (IC 95 %) |
 |---|---|---|---|---|---|
-| Tueur et assistants à égalité (règle du projet) | 61 % | 0.079 (0.053 à 0.105) | — | 47 | 0.68 (0.50 à 0.81) |
-| Le tueur compte double | 45 % | 0.083 (0.056 à 0.111) | -0.002 à +0.010 | 44 | 0.73 (0.57 à 0.84) |
-| Tueur seul | 0 % | 0.073 (0.045 à 0.100) | -0.027 à +0.015 | 51 | 0.77 (0.62 à 0.86) |
-| Selon les dégâts du combat fatal | 51 % | 0.081 (0.055 à 0.109) | -0.013 à +0.017 | 45 | 0.72 (0.56 à 0.83) |
-| Dégâts + soins | 52 % | 0.084 (0.057 à 0.112) | -0.010 à +0.019 | 44 | 0.73 (0.56 à 0.84) |
-| Dégâts + soins + contrôles | 53 % | 0.084 (0.056 à 0.111) | -0.010 à +0.018 | 44 | 0.72 (0.55 à 0.83) |
-| Idem, contrôles comptés double (sensibilité) | 53 % | 0.083 (0.056 à 0.111) | -0.010 à +0.017 | 44 | 0.71 (0.54 à 0.83) |
+| Tueur et assistants à égalité (règle du projet) | 61 % | 0.075 (0.049 à 0.102) | — | 49 | 0.67 (0.48 à 0.80) |
+| Le tueur compte double | 45 % | 0.079 (0.052 à 0.106) | -0.002 à +0.010 | 46 | 0.71 (0.54 à 0.83) |
+| Tueur seul | 0 % | 0.069 (0.042 à 0.097) | -0.026 à +0.015 | 54 | 0.74 (0.59 à 0.85) |
+| Selon les dégâts du combat fatal | 51 % | 0.079 (0.052 à 0.106) | -0.012 à +0.018 | 47 | 0.71 (0.53 à 0.82) |
+| Dégâts + soins | 52 % | 0.081 (0.054 à 0.109) | -0.009 à +0.020 | 45 | 0.71 (0.54 à 0.83) |
+| Dégâts + soins + contrôles | 52 % | 0.081 (0.054 à 0.109) | -0.008 à +0.019 | 45 | 0.70 (0.53 à 0.82) |
+| Idem, contrôles comptés double (sensibilité) | 53 % | 0.080 (0.053 à 0.108) | -0.009 à +0.018 | 46 | 0.69 (0.52 à 0.81) |
 
 Aucune règle ne se distingue nettement de la règle du projet : tous les intervalles de l'écart contiennent 0. Cet échantillon ne permet pas de les départager sur la stabilité.
 
@@ -61,23 +61,23 @@ WPA individuel moyen par partie, en points de pourcentage. Héros qui gagnent le
 
 | Héros | À égalité | Tueur seul | Dégâts | + soins | + contrôles | Parties |
 |---|---|---|---|---|---|---|
-| Haze | +6.2 | +15.1 | +12.4 | +11.8 | +11.8 | 1,084 |
-| Vyper | +9.7 | +17.9 | +14.6 | +14.2 | +13.7 | 299 |
-| Drifter | +2.2 | +8.6 | +7.5 | +6.9 | +6.0 | 972 |
+| Haze | +6.1 | +15.0 | +12.3 | +11.7 | +11.7 | 1,084 |
+| Vyper | +9.4 | +17.5 | +14.2 | +13.8 | +13.3 | 299 |
+| Drifter | +2.2 | +8.7 | +7.5 | +6.9 | +6.0 | 972 |
 | Venator | +7.3 | +13.4 | +12.2 | +11.6 | +10.7 | 790 |
-| Lady Geist | +4.9 | +3.5 | +8.1 | +7.6 | +7.5 | 553 |
-| Warden | +7.0 | +11.1 | +9.9 | +9.4 | +9.2 | 570 |
+| Lady Geist | +4.6 | +3.2 | +7.8 | +7.3 | +7.2 | 553 |
+| Warden | +7.0 | +11.1 | +9.9 | +9.3 | +9.2 | 570 |
 
 Héros qui perdent le plus :
 
 | Héros | À égalité | Tueur seul | Dégâts | + soins | + contrôles | Parties |
 |---|---|---|---|---|---|---|
-| Paige | +8.9 | -3.4 | +0.4 | +2.0 | +3.5 | 727 |
-| Nurse Harrow | +6.4 | -6.1 | -4.6 | +2.9 | +2.8 | 371 |
-| Rat King | +8.2 | +1.3 | +4.2 | +3.8 | +4.7 | 457 |
-| Rem | +10.8 | -1.0 | +0.0 | +6.2 | +7.4 | 460 |
-| Mirage | +7.8 | +9.2 | +6.0 | +5.5 | +4.8 | 212 |
-| Bebop | +2.8 | -0.2 | +1.3 | +0.7 | -0.2 | 1,035 |
+| Paige | +8.8 | -3.3 | +0.4 | +2.0 | +3.5 | 727 |
+| Nurse Harrow | +6.2 | -6.2 | -4.6 | +2.8 | +2.6 | 371 |
+| Rat King | +8.2 | +1.1 | +4.1 | +3.7 | +4.6 | 457 |
+| Rem | +10.5 | -1.2 | -0.2 | +5.9 | +7.1 | 460 |
+| Bebop | +2.7 | -0.3 | +1.2 | +0.7 | -0.2 | 1,035 |
+| Mirage | +8.0 | +9.5 | +6.2 | +5.7 | +5.0 | 212 |
 
 ## Limites
 
@@ -86,4 +86,4 @@ Héros qui perdent le plus :
 - Le recalage des trajectoires reste incertain de plus de 2 s pour une partie des joueurs, et la répartition à la seconde suppose que les dégâts suivent la perte de points de vie de la victime.
 - Les sauvetages (alliés soustraits à une mort probable) ne passent pas par les kills : voir docs/etude-sauvetages.md.
 
-*Calcul : 5 s.*
+*Calcul : 437 s.*
