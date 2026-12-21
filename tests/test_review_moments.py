@@ -28,6 +28,8 @@ def test_zone():
     assert rm.zone(300, -200, LANES) == "midboss"
     assert rm.zone(-6900, 1200, LANES) == "lane:jaune"
     assert rm.zone(3500, 3000, LANES) == "jungle"
+    assert rm.zone(-5800, 0, LANES) == "jungle"      # à 1 200 unités de la ligne de la voie : hors de la bande
+    assert rm.zone(-6100, 0, LANES) == "lane:jaune"  # à 900 unités
 
 
 def test_fights_group_kills_close_in_time_and_space():

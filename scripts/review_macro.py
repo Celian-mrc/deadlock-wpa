@@ -45,13 +45,17 @@ def interpolate(snaps: list[tuple], t: float) -> float | None:
     return a if tb == ta else a + (b - a) * (t - ta) / (tb - ta)
 
 
-def presence(paths: dict, team_of: dict[int, int], lanes: list[dict], end_t: int) -> dict[str, list[str]]:
-    """Zone où chaque joueur passe le plus de temps, minute par minute : « lane:jaune », « lane:bleue »,
-    « lane:verte », « jungle:0 » (moitié de la carte de Team0, en bas), « jungle:1 », « base:0 », « base:1 » ou
-    « dead ». Le centre de la carte compte avec la voie bleue, qui le traverse."""
-    out = {}
+def presence(paths: dict, team_of: dict[int, int], lanes: list[dict], end_t: int) -> tuple[dict, dict]:
+    """Présence de chaque joueur sur la carte, une position toutes les SAMPLE_S secondes.
+
+    Renvoie (zones, parts) : zones = la zone où il passe le plus de temps, minute par minute (« lane:jaune »,
+    « lane:bleue », « lane:verte », « jungle:0 » : moitié de la carte de Team0, en bas, « jungle:1 », « base:0 »,
+    « base:1 » ou « dead ») ; parts = la part du temps passé dans chaque zone, sur toute la partie. Les parts se
+    comptent sur toutes les positions : une incursion d'une demi-minute y figure, alors qu'elle disparaît de la
+    zone dominante de sa minute. Le centre de la carte compte avec la voie bleue, qui le traverse."""
+    zones, shares = {}, {}
     for slot in team_of:
-        row = []
+        row, total = [], {}
         for m in range(0, max(end_t, 1), 60):
             counts = {}
             for t in range(m, min(m + 60, end_t), SAMPLE_S):
@@ -59,14 +63,17 @@ def presence(paths: dict, team_of: dict[int, int], lanes: list[dict], end_t: int
                 if p is None:
                     continue
                 z = "dead" if p[2] <= 0 else zone(p[0], p[1], lanes)
-                if z == "midboss":  # la voie du milieu traverse le centre de la carte
+                if z == "midboss":
                     z = "lane:bleue"
                 elif z == "jungle":  # jungle de l'équipe dont c'est la moitié de la carte
                     z = "jungle:0" if p[1] < 0 else "jungle:1"
                 counts[z] = counts.get(z, 0) + 1
+                total[z] = total.get(z, 0) + 1
             row.append(max(counts, key=counts.get) if counts else "")
-        out[str(slot)] = row
-    return out
+        zones[str(slot)] = row
+        n = sum(total.values())
+        shares[str(slot)] = {z: round(c / n, 4) for z, c in sorted(total.items())} if n else {}
+    return zones, shares
 
 
 def lanes_at_10(players: list[dict], snapshots: dict[int, list], kills: list[dict], structures: list[dict]) -> list[dict]:
@@ -306,8 +313,9 @@ def build(players: list[dict], paths: dict, lanes: list[dict], end_t: int, momen
     lanes10 = lanes_at_10(players, snapshots, moments["kills"], moments["structures"])
     econ = economy(players, stats, deaths, end_t, rank_tier, reference, firsts)
     attend = attendance(moments["fights"], team_of)
+    zones, shares = presence(paths, team_of, lanes, end_t)
     return {
-        "presence": presence(paths, team_of, lanes, end_t), "lanes10": lanes10, "fronts": fronts(demo),
+        "presence": zones, "presence_share": shares, "lanes10": lanes10, "fronts": fronts(demo),
         "neutral": neutral_presence(paths, team_of, moments.get("rifts") or [], rift_sites, bosses),
         "power_ups": power_ups(buffs), "economy": econ, "attendance": attend,
         "notes": notes(players, moments, econ, attend, lanes10, precision, end_t),

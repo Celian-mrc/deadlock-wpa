@@ -28,8 +28,16 @@ def test_presence_by_minute():
     # Voie jaune ; centre de la carte (compté voie bleue) ; mort ; jungle de Team1 (en haut) ; jungle de Team0.
     pts = ([(-7000, 0, 100)] * 60 + [(200, 100, 100)] * 60 + [(0, 0, 0)] * 60 + [(3500, 3000, 100)] * 60
            + [(3500, -3000, 100)] * 60)
-    out = rx.presence({1: path(pts)}, {1: 0}, LANES, 300)
-    assert out["1"] == ["lane:jaune", "lane:bleue", "dead", "jungle:1", "jungle:0"]
+    zones, shares = rx.presence({1: path(pts)}, {1: 0}, LANES, 300)
+    assert zones["1"] == ["lane:jaune", "lane:bleue", "dead", "jungle:1", "jungle:0"]
+    assert shares["1"] == {"dead": 0.2, "jungle:0": 0.2, "jungle:1": 0.2, "lane:bleue": 0.2, "lane:jaune": 0.2}
+
+
+def test_presence_shares_count_short_trips():
+    # 24 s en jungle adverse dans une minute passée surtout en voie : la minute reste « voie », la part compte 40 %.
+    pts = [(-7000, 0, 100)] * 36 + [(3500, 3000, 100)] * 24
+    zones, shares = rx.presence({1: path(pts)}, {1: 0}, LANES, 60)
+    assert zones["1"] == ["lane:jaune"] and shares["1"] == {"jungle:1": 0.4, "lane:jaune": 0.6}
 
 
 def test_lanes_at_10():

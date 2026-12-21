@@ -525,7 +525,7 @@ select { font: inherit; color: inherit; background: var(--card); border: 1px sol
     <p><strong>Method.</strong> Win probability comes from the Deadlock WPA model: draft, ranks and game state, including each hero's souls. Items are not part of it; their value is measured separately, in the purchases list. The model is evaluated at the start, then just before and just after each timed event, and the change at an event is credited to it. A kill's change is shared between the killer and their teammates by their part in the fatal fight: damage, healing and crowd control, rebuilt second by second from Valve's match metadata. A destroyed structure is shared by objective damage.</p>
     <p><strong>Moments.</strong> A fight groups kills that follow each other within 15 seconds and 4,000 units; its value is the sum of their changes. <span id="method-demo"></span> A death is called isolated when no living ally is within 3,000 units; the assist range is about 2,300.</p>
     <p><strong>Aim.</strong> Accuracy, shots that hit a hero and headshots come from Valve's counters and are compared with the median of the same hero over 3,967 ranked matches. In a fight, bullets on heroes come from the replay, matched to Valve's total for each player, and bullets fired are estimated from the magazine level recorded in the replay. An ability counts as landed when the cast touches at least one opponent; only the ultimate and abilities that damage heroes in most matches count, and traps or summons whose effect comes later are left out.</p>
-    <p><strong>Coach summary and macro.</strong> Phases are fixed: laning to 10 minutes, mid game to 25, late game after. The game turns in the five minutes where the winner gained the most win probability. Lanes at 10 minutes compare the souls of each lane's starting players. Farm and first tier 4 item are compared with the same hero in ranked matches of the same average rank (362,098 matches); souls by source, souls lost on death and statue buffs come from Valve's counters. Lane control is, for each minute, where the waves met: the midpoint between the most advanced troopers of each team, from the match replay; a wave past a Guardian is shown darker. Hero presence is the zone where a hero spent most of each minute; the jungle is split by the half of the map it lies in, and the centre counts with the blue lane, which crosses it. Notes flag clear gaps only: accuracy 5 points from the hero median, abilities under 50 % or over 75 % on at least 6 casts, farm in the bottom or top quarter, first tier 4 item 3 minutes late or 2 minutes early, absent from 40 % of team fights, dead 15 % of the match, souls lost on death over 8 % of net worth, a lane 1,000 souls behind or ahead. They are leads for a review, not verdicts.</p>
+    <p><strong>Coach summary and macro.</strong> Phases are fixed: laning to 10 minutes, mid game to 25, late game after. The game turns in the five minutes where the winner gained the most win probability. Lanes at 10 minutes compare the souls of each lane's starting players. Farm and first tier 4 item are compared with the same hero in ranked matches of the same average rank (362,098 matches); souls by source, souls lost on death and statue buffs come from Valve's counters. Lane control is, for each minute, where the waves met: the midpoint between the most advanced troopers of each team, from the match replay; a wave past a Guardian is shown darker. A lane is the band within 1,000 units of its zipline: 47 of the 51 neutral camps fall outside it, and laners stay inside it 87 % of the time early on. Each cell of a hero's row is the zone where they spent most of that minute; the percentages are shares of the whole match, from a position every 3 seconds, so short trips count. The jungle is split by the half of the map it lies in, and the centre counts with the blue lane, which crosses it. Notes flag clear gaps only: accuracy 5 points from the hero median, abilities under 50 % or over 75 % on at least 6 casts, farm in the bottom or top quarter, first tier 4 item 3 minutes late or 2 minutes early, absent from 40 % of team fights, dead 15 % of the match, souls lost on death over 8 % of net worth, a lane 1,000 souls behind or ahead. They are leads for a review, not verdicts.</p>
     <p><strong>Limits.</strong> The economy is only known at Valve's snapshots, every 3 to 5 minutes. Shields given to allies and saves are not credited. WPA measures an association, not a causal effect. <span id="generated"></span></p>
   </div>
 </main>
@@ -1752,7 +1752,9 @@ const DATA = /*__REVIEW_DATA__*/null;
       if (best.us >= 5 && best.us > best.them && best.l !== worst.l)
         items.push(["tier2", `${LANE_LABEL[best.l]}: our waves stayed on their side for ${best.us} minutes${best.ours ? `, ${best.ours} of them past their Guardian` : ""}.`]);
     }
-    const inv = [me, them].map((k) => DATA.players.filter((p) => p.team === k).map((p) => [p, (X_.presence[String(p.slot)] || []).filter((z) => z === `jungle:${1 - k}`).length]));
+    // Minutes in the enemy jungle: share of the match (a position every 3 s) times its length.
+    const inv = [me, them].map((k) => DATA.players.filter((p) => p.team === k)
+      .map((p) => [p, Math.round((((X_.presence_share || {})[String(p.slot)] || {})[`jungle:${1 - k}`] || 0) * END / 60)]));
     const total = inv.map((t) => t.reduce((acc, [, n]) => acc + n, 0));
     if (total[0] + total[1] >= 4) {  // a few scattered minutes say nothing about map control
       const top = inv[0].slice().sort((a, b) => b[1] - a[1])[0];
@@ -1829,14 +1831,18 @@ const DATA = /*__REVIEW_DATA__*/null;
       .concat([el("span", {}, [icon("tier2"), "structure destroyed that minute"])])));
     // Where each hero was.
     tl.append(el("div", { class: "group" }, [el("b", { text: "Heroes" }), "where each hero spent most of each minute"]),
-      el("span", { class: "nums head" }, ["Lanes", "Own jungle", "Enemy jungle", "Dead"].map((h) => el("span", { text: h }))));
+      el("span", { class: "nums head", title: "Share of the match, from a position every 3 seconds" }, ["Lanes", "Own jungle", "Enemy jungle", "Dead"].map((h) => el("span", { text: h }))));
     [team(), 1 - team()].forEach((k, gi) => {
       if (gi === 1) tl.append(el("span", { class: "gap" }));
       for (const p of DATA.players.filter((q) => q.team === k)) {
         const zones = (X_.presence[String(p.slot)] || []).slice(0, n);
+        // Shares of time over the whole match (a position every 3 s), not counts of minutes: a short invasion counts.
         const counts = {};
-        zones.forEach((z) => { const lab = z.startsWith("lane:") ? "Lanes" : zoneLabel(z, p.team); if (lab) counts[lab] = (counts[lab] || 0) + 1; });
-        const share = (lab) => (zones.length ? pct((counts[lab] || 0) / zones.length, 0) : "—");
+        for (const [z, f] of Object.entries((X_.presence_share || {})[String(p.slot)] || {})) {
+          const lab = z.startsWith("lane:") ? "Lanes" : zoneLabel(z, p.team);
+          if (lab) counts[lab] = (counts[lab] || 0) + f;
+        }
+        const share = (lab) => (Object.keys(counts).length ? pct(counts[lab] || 0, 0) : "—");
         const bases = ["Own base", "Enemy base"].filter((lab) => counts[lab]).map((lab) => `${lab} ${share(lab)}`).join(", ");
         tl.append(el("span", { class: "who" }, [heroIcon(p.slot), p.hero]),
           cellsRow(zones, (z) => zoneFill(z, p.team), (z, m) => `${p.hero}, ${mmss(m * 60)}: ${zoneLabel(z, p.team)}`),
