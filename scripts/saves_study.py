@@ -14,7 +14,9 @@ produit aucun événement : son apport ne passe ni par les kills ni par les dég
 
     WPA_DATA_DIR=data/joueurs python scripts/saves_study.py
 
-Sortie : docs/etude-sauvetages.md, sans identifiant de partie ni de joueur.
+Sorties : docs/etude-sauvetages.md, sans identifiant de partie ni de joueur ; le modèle de risque
+(models/risque_mort.txt, local) et le gain moyen d'un kill par tranche de 5 minutes (docs/donnees/valeur-kill.csv),
+que la page de revue (match_review.py) utilise pour repérer les sauvetages de chaque partie.
 """
 
 import time
@@ -32,6 +34,8 @@ from match_metadata import load_raw, metadata_dir
 from train_model import md_table
 
 REPORT_PATH = PROJECT_ROOT / "docs" / "etude-sauvetages.md"
+RISK_MODEL_PATH = PROJECT_ROOT / "models" / "risque_mort.txt"
+KILL_VALUE_PATH = PROJECT_ROOT / "docs" / "donnees" / "valeur-kill.csv"
 FEATURES = ["hp", "drop3", "enemies_near", "enemies_close", "allies_near", "minute"]
 NEAR, CLOSE, HORIZON_S, DROP_S, STEP_S = 2300.0, 1000.0, 10, 3, 5  # mêmes définitions que demo_extract.py
 SEED = 20261220
@@ -104,13 +108,17 @@ def main() -> None:
     calib = danger.groupby(pd.cut(danger["p"], [0, .1, .2, .3, .4, .5, .6, .8, 1]), observed=True).agg(
         n=("p", "size"), predicted=("p", "mean"), observed=("dies_10s", "mean"))
     print(f"modèle de risque évalué ({time.monotonic() - start:.0f} s)")
+    RISK_MODEL_PATH.parent.mkdir(parents=True, exist_ok=True)
+    model.booster_.save_model(str(RISK_MODEL_PATH))
+    value = kill_value_by_bin(con)
+    KILL_VALUE_PATH.write_text("tranche_5min,debut_s,gain_moyen_kill\n" + "".join(
+        f"{b},{300 * b},{v:.5f}\n" for b, v in value.items()), encoding="utf-8")
 
     demos = sorted((data_dir() / "demos").glob("*_qe.parquet"))
     if not demos:
         raise SystemExit("Aucun extrait de démo avec Quantum Entanglement : lancer scripts/demo_extract.py.")
     qe = pd.concat([duckdb.query(f"SELECT * FROM '{f.as_posix()}'").df().assign(game=k) for k, f in enumerate(demos)])
     qe["p_without"] = model.predict_proba(qe[FEATURES])[:, 1]
-    value = kill_value_by_bin(con)
     qe["death_value"] = (qe["seconds"] // 300).clip(upper=9).astype(int).map(value)
     qe["avoided"] = qe["p_without"] - qe["dies_10s"].astype(float)
     qe["wpa"] = qe["avoided"] * qe["death_value"]

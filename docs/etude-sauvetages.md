@@ -1,6 +1,6 @@
 # Ce que valent les sauvetages de Quantum Entanglement
 
-*Généré par `scripts/saves_study.py` le 2026-12-21 11:54 UTC. Ne pas modifier à la main : relancer le script.*
+*Généré par `scripts/saves_study.py` le 2026-12-21 18:40 UTC. Ne pas modifier à la main : relancer le script.*
 
 ## Le sort
 
@@ -53,4 +53,4 @@ Soit 10,1 points de probabilité de victoire par partie. Les cas les plus décis
 - **Un sauvetage vaut une mort évitée**, au gain moyen d'un kill. Celui qui retourne un combat d'équipe vaut probablement plus.
 - **Le sort sert aussi à engager** : les morts qui suivent un lancer comptent contre lui.
 
-*Calcul : 309 s.*
+*Calcul : 53 s.*

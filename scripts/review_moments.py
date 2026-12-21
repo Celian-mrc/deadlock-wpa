@@ -9,6 +9,10 @@ objectifs, morts loin de tout allié, précision au tir sur toute la partie. La 
 coup fatal, les assistants exacts, chaque ulti et ses cibles, les Rifts, l'Urne, les cristaux du Mid-Boss, les
 parades, et pour chaque combat : la mise en place (présents, absents, ultis prêts, souls), l'engagement, le focus,
 la précision de chacun et ce que l'équipe en a tiré.
+
+Pour chaque mort : objectifs pris par l'adversaire pendant le temps de mort, et (démo) distance à sa propre vague
+quand elle survient dans une voie. Sauvetages (démo et modèle de risque de saves_study.py) : un allié touché par une
+capacité alors qu'il risquait fort de mourir dans les 10 s, et qui survit.
 """
 
 import math
@@ -34,6 +38,12 @@ MIN_ALLIES = 3           # ... ou si elle agit sur au moins 3 alliés (soin, bou
 MIN_MAGAZINE = 0.5       # au moins un demi-chargeur vidé sur l'intervalle pour en déduire les balles par chargeur
 DIRECT_SHARE = 0.6       # capacité « visée » : au moins 60 % de ses salves d'effets suivent un lancer de près
 MIN_BURSTS = 5           # ... jugé sur au moins 5 salves ; en dessous, on la considère visée
+FRONT_LANES = {1: "jaune", 4: "bleue", 6: "verte"}  # voies des joueurs (assigned_lane) et des démos
+FRONT_MAX_AGE_S = 10     # ligne de front de la vague relevée au plus 10 s avant la mort
+OVEREXTEND_GAP = 1500.0  # mort trop avancée : 1 500 unités ou plus devant sa vague, dans la moitié adverse de la carte
+OBJECTIVE_SOON_S = 30    # objectif perdu « à cause » d'une mort : pris par l'adversaire dans les 30 s qui suivent
+SAVE_RISK = 0.25         # sauvetage : l'allié avait au moins 25 % de risque de mourir dans les 10 s
+RISK_NEAR, RISK_CLOSE, RISK_DROP_S, RISK_HORIZON_S = 2300.0, 1000.0, 3, 10  # mêmes définitions que saves_study.py
 
 
 class Replay:
@@ -437,6 +447,122 @@ def aim(replay: Replay | None, shot_stats: dict[int, list], team_of: dict[int, i
     return out
 
 
+def wave_fronts(demo: dict | None) -> dict[tuple[str, int], list[tuple[int, float]]]:
+    """(voie, équipe) -> [(seconde, y du trooper le plus avancé)], d'après la démo (demo_events.lane_fronts)."""
+    out: dict[tuple[str, int], list[tuple[int, float]]] = {}
+    for sec, lane, team, y, _ in (demo or {}).get("fronts") or []:
+        if lane in FRONT_LANES:
+            out.setdefault((FRONT_LANES[lane], team), []).append((int(sec), float(y)))
+    for rows in out.values():
+        rows.sort()
+    return out
+
+
+def front_at(rows: list[tuple[int, float]], t: float) -> float | None:
+    """Dernière ligne de front relevée avant t, si elle date de moins de FRONT_MAX_AGE_S."""
+    best = None
+    for sec, y in rows:
+        if sec > t:
+            break
+        best = (sec, y)
+    return best[1] if best is not None and t - best[0] <= FRONT_MAX_AGE_S else None
+
+
+def death_flags(kills: list[dict], team_of: dict[int, int], lanes: list[dict], fronts: dict,
+                gains: list[tuple]) -> None:
+    """Ajoute à chaque mort :
+
+    - lost_while_dead : objectifs pris par l'adversaire pendant le temps de mort, [[instant, type]] (le Patron final
+      exclu) ; lost_soon : l'un d'eux tombe dans les OBJECTIVE_SOON_S secondes qui suivent la mort. En fin de partie,
+      le temps de mort dépasse la minute : un objectif perdu bien plus tard tient au combat, plus qu'à cette mort ;
+    - wave_gap : avance de la victime sur sa propre vague, en unités le long de la voie (négatif : derrière), quand
+      elle meurt dans une voie et que la démo donne la vague ; sinon None ;
+    - overextended : morte à OVEREXTEND_GAP unités ou plus devant sa vague, dans la moitié adverse de la carte.
+
+    gains : (instant, type, équipe qui prend l'objectif)."""
+    for k in kills:
+        team = team_of.get(k["victim"])
+        end = k["t"] + (k.get("duration") or 0)
+        k["lost_while_dead"] = [[int(t), kind] for t, kind, by in sorted(gains)
+                                if by is not None and by != team and kind != "core" and k["t"] < t <= end]
+        k["lost_soon"] = any(t - k["t"] <= OBJECTIVE_SOON_S for t, _ in k["lost_while_dead"])
+        k["wave_gap"], k["overextended"] = None, None
+        if team is None or k["x"] is None or not fronts:
+            continue
+        z = zone(k["x"], k["y"], lanes)
+        if z == "midboss":
+            z = "lane:bleue"
+        if not z.startswith("lane:"):
+            continue
+        own = front_at(fronts.get((z[5:], team)) or [], k["t"])
+        if own is None:
+            continue
+        forward = 1 if team == 0 else -1  # Team0 avance vers le haut de la carte (y croissant), Team1 vers le bas
+        gap = forward * (k["y"] - own)
+        k["wave_gap"] = round(gap)
+        k["overextended"] = bool(gap >= OVEREXTEND_GAP and forward * k["y"] > 0)
+
+
+def risk_features(paths: dict, team_of: dict[int, int], slot: int, t: float) -> list[float] | None:
+    """Variables du modèle de risque de mort (saves_study.py), juste avant l'instant t : santé (%), santé perdue sur
+    3 s, adversaires vivants à moins de 2 300 et 1 000 unités, alliés vivants à moins de 2 300, minute de jeu.
+    None si le joueur est mort ou sans trajectoire."""
+    i = max(int(t) - 1, 0)
+    me = _pos(paths, slot, i)
+    if not me or me[2] <= 0:
+        return None
+    before = _pos(paths, slot, max(i - RISK_DROP_S, 0))
+    near = close = allies = 0
+    for other, team in team_of.items():
+        if other == slot:
+            continue
+        p = _pos(paths, other, i)
+        if not p or p[2] <= 0:
+            continue
+        d = math.hypot(p[0] - me[0], p[1] - me[1])
+        if team != team_of[slot]:
+            near += d <= RISK_NEAR
+            close += d <= RISK_CLOSE
+        else:
+            allies += d <= RISK_NEAR
+    return [me[2], (before[2] if before and before[2] > 0 else me[2]) - me[2], near, close, allies, t / 60.0]
+
+
+def saves(replay: Replay | None, kills: list[dict], paths: dict, team_of: dict[int, int], risk) -> list[dict]:
+    """Sauvetages : un allié touché par la capacité d'un coéquipier (soin, bouclier, téléportation, invulnérabilité…)
+    alors que son risque de mourir dans les 10 s atteignait SAVE_RISK, et qui survit ces 10 s.
+
+    risk : fonction qui prend une liste de variables (risk_features) et rend les probabilités de mourir dans les 10 s
+    (modèle de saves_study.py). Le modèle voit l'état observable juste avant le lancer, pas ce que la capacité a
+    changé : c'est le risque que l'allié courait. Un même lanceur qui aide le même allié plusieurs fois en 10 s ne
+    compte qu'une fois, au lancer le plus risqué."""
+    if replay is None or risk is None:
+        return []
+    cases = []
+    for c in replay.casts:
+        for a in c["allies"]:
+            f = risk_features(paths, team_of, a, c["t"])
+            if f is not None:
+                cases.append((c, a, f))
+    if not cases:
+        return []
+    out: list[dict] = []
+    for (c, a, f), p in sorted(zip(cases, risk([f for _, _, f in cases])), key=lambda z: z[0][0]["t"]):
+        if p < SAVE_RISK:
+            continue
+        if any(k["victim"] == a and c["t"] < k["t"] <= c["t"] + RISK_HORIZON_S for k in kills):
+            continue
+        save = {"kind": "sauvetage", "t": int(c["t"]), "slot": c["slot"], "target": a, "ability": c["ability"],
+                "risk": round(float(p), 3), "hp": round(f[0]), "enemies_near": int(f[2])}
+        prev = next((x for x in reversed(out) if x["slot"] == c["slot"] and x["target"] == a
+                     and save["t"] - x["t"] <= RISK_HORIZON_S), None)
+        if prev is None:
+            out.append(save)
+        elif save["risk"] > prev["risk"]:
+            out[out.index(prev)] = save
+    return out
+
+
 def multi_kills(kills: list[dict]) -> list[dict]:
     """Kills d'un même héros enchaînés à moins de MULTI_KILL_GAP_S : double kill, triple kill…"""
     by_killer: dict[int, list[int]] = {}
@@ -518,12 +644,12 @@ def demo_objectives(demo: dict | None, hero_slot: dict[int, int]) -> dict:
 
 def build(players: list[dict], deaths: list[tuple], events: list[tuple], objective_rows: list[tuple],
           paths: dict, demo: dict | None, lanes: list[dict], shot_stats: dict | None = None,
-          weapon_ids=frozenset(), offensive=frozenset(), bosses: list[tuple] = ()) -> dict:
+          weapon_ids=frozenset(), offensive=frozenset(), bosses: list[tuple] = (), risk=None) -> dict:
     """Tous les moments de la partie, pour la page.
 
     players : {slot, team, hero_id}. events : (event_id, t, kind, d0, loser_slot, category, loser_team 0/1).
     paths : emplacement -> {x, y, hp} à la seconde, en unités du jeu. shot_stats : voir aim(). bosses : (instant,
-    équipe qui tue le Mid-Boss).
+    équipe qui tue le Mid-Boss). risk : modèle de risque de mort, pour les sauvetages (voir saves()).
     """
     team_of = {p["slot"]: p["team"] for p in players}
     hero_slot = {p["hero_id"]: p["slot"] for p in players}
@@ -544,7 +670,10 @@ def build(players: list[dict], deaths: list[tuple], events: list[tuple], objecti
              + [(r["t"], "rift", r["team"]) for r in neutral["rifts"] if r["captured"]]
              + [(u["t"], "urn", u["team"]) for u in neutral["urn"] if u["delivered"]])
     conversion(fight_list, gains)
-    highlights = multi_kills(kills) + ability_highlights(demo, kills, hero_slot, team_of) + parries(demo, hero_slot)
+    death_flags(kills, team_of, lanes, wave_fronts(demo), gains)
+    highlights = (multi_kills(kills) + ability_highlights(demo, kills, hero_slot, team_of) + parries(demo, hero_slot)
+                  + saves(replay, kills, paths, team_of, risk))
     return {"kills": kills, "fights": fight_list, "structures": structures,
             "highlights": sorted(highlights, key=lambda h: (h["t"], h["slot"])), **neutral,
-            "aim": aim(replay, shot_stats or {}, team_of), "demo": demo is not None}
+            "aim": aim(replay, shot_stats or {}, team_of), "demo": demo is not None,
+            "saves_model": demo is not None and risk is not None}

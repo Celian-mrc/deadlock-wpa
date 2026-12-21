@@ -151,6 +151,44 @@ def test_death_context():
     assert kills[0]["ally_distance"] == 4000 and kills[0]["allies_near"] == 0 and kills[0]["enemies_near"] == 2
 
 
+def test_death_flags_wave_and_objectives():
+    kills = [kill(300, 1, 7, x=-7000, y=2000),    # Team0, 2 000 unités devant sa vague, dans la moitié adverse
+             kill(300, 7, 1, x=-7000, y=500),     # Team1, 500 unités devant sa vague (qui descend) : pas trop avancé
+             kill(300, 2, 8, x=3500, y=3000),     # jungle : pas de vague
+             kill(500, 3, 9, x=-7000, y=2000)]    # ligne de front relevée il y a plus de 10 s : inconnue
+    demo = {"fronts": [[295, 1, 0, 0, 3], [295, 1, 1, 1000, 3], [480, 1, 0, 0, 3]]}
+    gains = [(310, "tier1", 1), (318, "core", 1), (330, "rift", 1), (305, "urn", 0)]
+    rm.death_flags(kills, TEAM, LANES, rm.wave_fronts(demo), gains)
+    assert kills[0]["wave_gap"] == 2000 and kills[0]["overextended"] is True
+    assert kills[0]["lost_while_dead"] == [[310, "tier1"]] and kills[0]["lost_soon"]  # mort 20 s : le Rift à 330 s, après
+    assert kills[1]["wave_gap"] == 500 and kills[1]["overextended"] is False
+    assert kills[1]["lost_while_dead"] == [[305, "urn"]]
+    assert kills[2]["wave_gap"] is None and kills[2]["overextended"] is None
+    assert kills[3]["wave_gap"] is None and kills[3]["lost_while_dead"] == []
+
+
+def test_saves_need_risk_and_survival():
+    use = lambda t, hero, allies: {"t": t, "end": t, "hero": hero, "ability": 55, "ult": False,  # noqa: E731
+                                   "damage": {}, "enemies": [], "allies": allies}
+    demo = {"abilities": [use(100.0, 101, [102]), use(104.0, 101, [102]),   # même lanceur, même allié : un seul
+                          use(200.0, 101, [103]),                           # l'allié meurt 5 s plus tard
+                          use(300.0, 104, [105])]}                          # risque trop faible
+    replay = rm.Replay(demo, HERO_SLOT, TEAM)
+    paths = still_paths({1: (0, 0), 2: (0, 0), 3: (5000, 0), 4: (-5000, 0), 5: (-5000, 0), 7: (500, 0), 8: (2000, 0)})
+    paths[2]["hp"] = [50] * 97 + [20] * 303   # 50 % jusqu'à 96 s, puis 20 % : 30 points perdus entre 96 et 99 s
+    risks = {(100.0, 2): 0.30, (104.0, 2): 0.42, (200.0, 3): 0.6, (300.0, 5): 0.1}
+    seen = []
+
+    def risk(rows):
+        seen.extend(rows)
+        return [risks[(c["t"], a)] for c in replay.casts for a in c["allies"]]
+
+    out = rm.saves(replay, [kill(205, 3, 7)], paths, TEAM, risk)
+    assert [(s["t"], s["slot"], s["target"], s["risk"]) for s in out] == [(104, 1, 2, 0.42)]
+    assert seen[0] == [20, 30, 2, 1, 1, 100 / 60]  # santé, perdue en 3 s, adversaires à 2 300 et 1 000, alliés, minute
+    assert rm.saves(replay, [], paths, TEAM, None) == []
+
+
 def test_demo_kill_matching():
     demo = {"kills": [{"t": 101.4, "victim": 107, "killer": 101, "assisters": [101, 102, 103], "ability": 77}]}
     kills = rm.match_kills([(100, 7, 1, 20), (100, 8, 1, 20)], {(7, 100): (5, 0.02)}, demo, HERO_SLOT, {})
