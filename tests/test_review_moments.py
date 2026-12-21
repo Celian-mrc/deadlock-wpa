@@ -45,12 +45,82 @@ def test_fights_group_kills_close_in_time_and_space():
 
 def test_fight_start_follows_demo_damage():
     # Échanges de dégâts de 88 à 100 s (avec une pause de 3 s), rien avant 84 s : le combat commence à 88 s.
-    dealt = {"101": [[s, 50] for s in list(range(88, 93)) + list(range(96, 101))]}
-    demo = {"damage": {"dealt": dealt, "taken": {"107": [[95, 400]]}}, "_hero_slot": HERO_SLOT}
+    demo = {"hero_damage": [[s, 101, 107, 9, 50, 1] for s in list(range(88, 93)) + list(range(96, 101))]
+            + [[95, 109, 101, 9, 400, 1]]}
+    replay = rm.Replay(demo, HERO_SLOT, TEAM)
     kills = [kill(100, 7, 1, x=-7000, y=0), kill(104, 8, 1, x=-7000, y=0)]
-    fights = rm.fights(kills, TEAM, still_paths({1: (-7000, 0), 7: (-7000, 0), 8: (-7000, 0)}), demo, LANES)
+    paths = still_paths({1: (-7000, 0), 7: (-7000, 0), 8: (-7000, 0), 9: (-7000, 0)})
+    fights = rm.fights(kills, TEAM, paths, replay, LANES)
     assert fights[0]["start"] == 88
-    assert fights[0]["damage"]["1"] == [500, 0] and fights[0]["damage"]["7"] == [0, 400]
+    assert fights[0]["damage"]["1"] == [500, 400] and fights[0]["damage"]["7"] == [0, 500]
+
+
+def test_ult_ready_and_shots():
+    demo = {"ultimates": {"101": {"trained": 300, "down": [[400, 600]]}},
+            "shots": {"101": [[100, 0.5], [150, 0.5], [250, 1.0], [700, 2.0]]}}
+    # Relevés de Valve : 40 tirs avant 200 s (un chargeur), 200 de plus avant 800 s (3 chargeurs).
+    replay = rm.Replay(demo, HERO_SLOT, TEAM, shot_counts={1: [(200, 40), (800, 240)]})
+    assert [replay.ult_ready(1, t) for t in (200, 350, 500, 650)] == [False, True, False, True]
+    assert replay.ult_ready(2, 500) is None                      # pas de données pour ce héros
+    assert replay.shots_fired(1, 0, 199) == 40                   # 1 chargeur × 40 balles
+    assert abs(replay.shots_fired(1, 200, 800) - 200) < 1e-9     # 3 chargeurs × 66,7 balles
+
+
+def test_aimed_abilities():
+    demo = {"ability_profile": {"101": {"50": [20, 3], "51": [20, 18], "52": [3, 0]}}}
+    replay = rm.Replay(demo, HERO_SLOT, TEAM, offensive={50, 51, 52})
+    cast = lambda ability, ult=False: {"slot": 1, "ability": ability, "ult": ult}  # noqa: E731
+    assert not replay.counts_as_aimed(cast(50))    # effets surtout loin du lancer : piège ou invocation
+    assert replay.counts_as_aimed(cast(51))
+    assert replay.counts_as_aimed(cast(52))        # trop peu de salves pour juger
+    assert not replay.counts_as_aimed(cast(60))    # ne fait pas de dégâts aux héros (soin, déplacement)
+    assert replay.counts_as_aimed(cast(60, ult=True))
+
+
+def test_fight_report():
+    demo = {"hero_damage": [[98, 101, 107, 900, 300, 3], [99, 102, 107, 9, 200, 1], [99, 107, 101, 9, 100, 1],
+                            [101, 101, 108, 900, 250, 2]],
+            "ultimates": {"101": {"trained": 50, "down": []}, "102": {"trained": 50, "down": [[90, 300]]},
+                          "107": {"trained": 50, "down": []}},
+            "economy": {str(100 + s): [[95, 1000 * s]] for s in range(1, 13)},
+            "abilities": [{"t": 99, "end": 99, "hero": 101, "ability": 55, "ult": True, "enemies": [107], "allies": [],
+                           "damage": {"107": 300}},
+                          {"t": 100, "end": 100, "hero": 102, "ability": 56, "ult": False, "enemies": [], "allies": [],
+                           "damage": {}}]}
+    replay = rm.Replay(demo, HERO_SLOT, TEAM, weapon_ids={900}, offensive={56})
+    paths = still_paths({1: (-7000, 0), 2: (-7000, 0), 3: (5000, 0), 7: (-7000, 0), 8: (-7000, 0), 9: (-7000, 0)})
+    paths[4] = {"x": [0] * 400, "y": [0] * 400, "hp": [0] * 400}  # mort pendant tout le combat
+    kills = [kill(100, 7, 1, x=-7000, y=0), kill(102, 8, 2, x=-7000, y=0)]
+    fights = rm.fights(kills, TEAM, paths, replay, LANES)
+    f = fights[0]
+    assert f["start"] == 98
+    assert 1 in f["setup"]["present"][0] and 4 in f["setup"]["dead"][0] and 3 in f["setup"]["away"][0]
+    assert f["setup"]["ults_ready"][0] == [1]                       # l'ulti du joueur 2 est en recharge
+    assert f["setup"]["networth"] == [21000, 57000]
+    assert f["engage"] == {"t": 98, "slot": 1, "victim": 7, "ability": 900}
+    assert f["focus"][0] == {"7": 500, "8": 250}
+    assert f["stats"]["1"]["bullets"] == 5 and f["stats"]["1"]["ult"] == "used" and f["stats"]["1"]["ult_hits"] == 1
+    assert f["stats"]["2"]["casts"] == 1 and f["stats"]["2"]["landed"] == 0
+    assert f["stats"]["7"]["ult"] == "held"                         # prêt pendant le combat, pas lancé
+    assert f["stats"]["1"]["ult_at"] == 99 and f["stats"]["1"]["ult_ready_from"] is None
+    rm.conversion(fights, [(130, "tier2", 0), (200, "rift", 0), (110, "urn", None)])
+    assert f["conversion"] == [[130, "tier2", 0]]
+
+
+def test_aim():
+    shot_stats = {1: [(180, 50, 50, 10, 2), (360, 130, 70, 30, 6)]}
+    demo = {"hero_damage": [[100, 101, 107, 9, 50, 1]],
+            "abilities": [{"t": 101, "end": 101, "hero": 101, "ability": 51, "ult": False, "enemies": [], "allies": [],
+                           "damage": {}},                                       # en combat, raté
+                          {"t": 300, "end": 300, "hero": 101, "ability": 51, "ult": False, "enemies": [], "allies": [],
+                           "damage": {}},                                       # hors combat : ne compte pas
+                          {"t": 310, "end": 310, "hero": 101, "ability": 51, "ult": False, "enemies": [107],
+                           "allies": [], "damage": {"107": 80}}]}
+    replay = rm.Replay(demo, HERO_SLOT, TEAM, offensive={51})
+    a = rm.aim(replay, shot_stats, TEAM)["1"]
+    assert (a["shots"], a["hit"], a["hero_hits"], a["crits"]) == (200, 130, 30, 6)
+    assert a["phases"] == [[0, 180, 0.5, 100], [180, 360, 0.8, 100]]
+    assert a["abilities"] == [{"ability": 51, "ult": False, "casts": 2, "landed": 1, "heroes": 1}]
 
 
 def test_multi_kills():
@@ -128,3 +198,19 @@ def test_urn_delivery_is_read_from_the_position(monkeypatch):
     carries = urn_carries(rows, float, {31: 0, 63: 0, 60: 1})
     assert [(u["hero"], u["team"], u["end"], u["delivered"]) for u in carries] == [
         (31, 0, 130.0, True), (63, 0, 220.0, True), (60, 1, 310.0, False)]
+
+
+def test_ult_back_during_fight():
+    # En recharge au début du combat (98 s), de nouveau prête à 100 s, lancée à 101 s : « prête à 100 s, lancée ».
+    demo = {"hero_damage": [[98, 101, 107, 9, 100, 1], [101, 101, 107, 9, 100, 1]],
+            "ultimates": {"101": {"trained": 50, "down": [[60, 100]]}, "107": {"trained": 50, "down": [[60, 200]]}},
+            "abilities": [{"t": 101, "end": 101, "hero": 101, "ability": 55, "ult": True, "enemies": [107], "allies": [],
+                           "damage": {"107": 100}}]}
+    replay = rm.Replay(demo, HERO_SLOT, TEAM)
+    assert replay.ult_ready_from(1, 98, 102) == 100 and replay.ult_ready_from(7, 98, 102) is None
+    paths = still_paths({1: (-7000, 0), 7: (-7000, 0), 8: (-7000, 0)})
+    f = rm.fights([kill(102, 7, 1, x=-7000, y=0), kill(103, 8, 1, x=-7000, y=0)], TEAM, paths, replay, LANES)[0]
+    assert f["setup"]["ults_ready"][0] == [] and f["setup"]["ults_later"][0] == [[1, 100]]
+    st = f["stats"]["1"]
+    assert (st["ult"], st["ult_at"], st["ult_ready_from"], st["ult_hits"]) == ("used", 101, 100, 1)
+    assert f["stats"]["7"]["ult"] == "down"

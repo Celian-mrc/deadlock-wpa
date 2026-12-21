@@ -49,6 +49,7 @@ import pyarrow as pa
 
 from build_tables import SILVER_SQL, build_states
 from compute_wpa import compute_probabilities, load_wpa_model, run_wpa
+from hero_reference import ABILITY_TABLE, PRECISION_TABLE
 from item_study import HERO_ITEM_TABLE, ITEM_TABLE, META_TABLE, MIN_HOLD_S
 from kill_contribution import CONTRIBUTION_SCORE, anchors, indexer, reconstruct_match
 from lake import PROJECT_ROOT, REFERENCE_DIR, data_dir, utf8_output
@@ -62,7 +63,8 @@ TEMPLATE_PATH = PROJECT_ROOT / "templates" / "review.html"
 CURVE_STEP_S = 5  # pas de la courbe affichée, en plus des instants de chaque événement
 MAP_SIZE = 1000   # positions ramenées à une grille de 0 à MAP_SIZE, dans le cadre de la minicarte du jeu
 MAP_RADIUS = 10752.0  # demi-côté de la carte en unités du jeu (API d'assets), si l'API est injoignable
-DEMO_VERSION = 2      # version des extractions de démo lues par cette page (demo_events.VERSION)
+DEMO_VERSION = 4      # version des extractions de démo lues par cette page (demo_events.VERSION)
+OFFENSIVE_SHARE = 0.5  # capacité « faite pour toucher » : elle touche un héros adverse dans la moitié des parties
 
 # ECitadelTeamObjective (citadel_gcmessages_common.proto) : numéro -> nom utilisé par le data lake.
 OBJECTIVE_NAMES = {0: "Core", 1: "Tier1Lane1", 2: "Tier1Lane2", 3: "Tier1Lane3", 4: "Tier1Lane4", 5: "Tier2Lane1",
@@ -262,6 +264,31 @@ def item_values() -> tuple[dict, dict | None]:
     return values, meta
 
 
+def hero_references() -> tuple[dict, set[int]]:
+    """Précision médiane de chaque héros, et capacités faites pour toucher un adversaire (hero_reference.py)."""
+    precision, offensive = {}, set()
+    if PRECISION_TABLE.exists():
+        with open(PRECISION_TABLE, encoding="utf-8") as f:
+            for r in csv.DictReader(f):
+                precision[r["hero_id"]] = {"players": int(r["joueurs"]), "median": float(r["precision_mediane"]),
+                                           "q1": float(r["precision_q1"]), "q3": float(r["precision_q3"]),
+                                           "hero_share": float(r["part_tirs_sur_heros_mediane"]),
+                                           "headshots": float(r["headshots_mediane"]) if r["headshots_mediane"] else None}
+    if ABILITY_TABLE.exists():
+        with open(ABILITY_TABLE, encoding="utf-8") as f:
+            offensive = {int(r["ability_id"]) for r in csv.DictReader(f)
+                         if float(r["part_parties_touche_un_heros"]) >= OFFENSIVE_SHARE}
+    return precision, offensive
+
+
+def shot_stats(mi: dict) -> dict[int, list]:
+    """Tirs cumulés de chaque joueur à chaque relevé : (instant, touchés, manqués, balles sur héros, headshots)."""
+    return {p["player_slot"]: [(s["time_stamp_s"], s.get("shots_hit") or 0, s.get("shots_missed") or 0,
+                                s.get("hero_bullets_hit") or 0, s.get("hero_bullets_hit_crit") or 0)
+                               for s in p.get("stats") or []]
+            for p in mi["players"]}
+
+
 def world_paths(mi: dict, duration: int) -> dict[int, dict]:
     """Position (unités du jeu) et santé (%) de chaque joueur à chaque seconde de jeu (trajectoires recalées, voir
     kill_contribution)."""
@@ -313,6 +340,9 @@ def demo_python() -> str | None:
 def demo_events(match_id: int, use_demo: bool) -> dict | None:
     """Événements extraits de la démo (data/reviews/demos/<id>.json.gz), en lançant l'extraction au besoin."""
     path = review_dir() / "demos" / f"{match_id}.json.gz"
+    if path.exists() and use_demo and json.loads(gzip.decompress(path.read_bytes())).get("version") != DEMO_VERSION:
+        print("Extraction de démo d'une version précédente : elle est refaite.")
+        path.unlink()
     if not path.exists() and use_demo:
         python = demo_python()
         if python is None:
@@ -327,7 +357,7 @@ def demo_events(match_id: int, use_demo: bool) -> dict | None:
         return None
     events = json.loads(gzip.decompress(path.read_bytes()))
     if events.get("version") != DEMO_VERSION:
-        print(f"Extraction de démo d'une autre version ({events.get('version')}) : supprimer {path} pour la refaire.")
+        print(f"Extraction de démo d'une autre version ({events.get('version')}) : relancer sans --sans-demo pour la refaire.")
         return None
     return events
 
@@ -415,6 +445,8 @@ def page_data(con, mi: dict, anonymous: bool, demo: dict | None = None) -> dict:
     world = world_paths(mi, int(match[2]))
     loser_events = con.execute("""
         SELECT event_id, t, kind, d0, loser_slot, category, loser_team FROM wpa_event_values""").fetchall()
+    catalog = item_catalog()
+    precision, offensive = hero_references()
     moments = review_moments.build(
         [{"slot": p["slot"], "team": p["team"], "hero_id": p["hero_id"]} for p in players],
         [tuple(d) for d in deaths],
@@ -422,7 +454,9 @@ def page_data(con, mi: dict, anonymous: bool, demo: dict | None = None) -> dict:
         [(o, c, int(w[-1]), t) for o, c, w, t in con.execute("""
             SELECT objective, category, owner_team, destroyed_time_s FROM objectives
             WHERE destroyed_time_s IS NOT NULL AND owner_team IN ('Team0', 'Team1')""").fetchall()],
-        world, demo, (map_info or {}).get("lanes") or [])
+        world, demo, (map_info or {}).get("lanes") or [], shot_stats(mi),
+        weapon_ids={i for i, x in catalog.items() if x.get("type") == "weapon"}, offensive=offensive,
+        bosses=[(t, k) for t, _, k, _ in bosses if k is not None])
     for k in moments["kills"]:  # positions de la page : grille de la minicarte
         if k["x"] is not None:
             px, py = to_map(k["x"], k["y"], radius)
@@ -433,9 +467,10 @@ def page_data(con, mi: dict, anonymous: bool, demo: dict | None = None) -> dict:
             f["mx"], f["my"] = int(px), int(py)
 
     # Icônes : héros, objets achetés, capacités et armes des moments (dont le coup fatal de chaque kill).
-    catalog = item_catalog()
-    sources = {k["source"] for k in moments["kills"] if k["source"]} | {h["ability"] for h in moments["highlights"]
-                                                                         if h.get("ability")}
+    sources = ({k["source"] for k in moments["kills"] if k["source"]}
+               | {h["ability"] for h in moments["highlights"] if h.get("ability")}
+               | {a["ability"] for e in moments["aim"].values() for a in e["abilities"]}
+               | {f["engage"]["ability"] for f in moments["fights"] if f.get("engage")})
     used = {i[1] for p in players for i in p["items"]} | {s for s in sources if (catalog.get(s) or {}).get("type") == "upgrade"}
     assets = page_assets({p["hero_id"] for p in players}, used,
                          {s for s in sources if (catalog.get(s) or {}).get("type") in ("ability", "weapon")})
@@ -463,6 +498,7 @@ def page_data(con, mi: dict, anonymous: bool, demo: dict | None = None) -> dict:
         "events": events, "contributions": contributions, "credits": credits, "wp": wp,
         "paths": page_paths(world, radius), "map": minimap,
         "heroes": assets["heroes"], "abilities": assets["abilities"], "moments": moments,
+        "precision": {str(p["hero_id"]): precision.get(str(p["hero_id"])) for p in players},
         "generated": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
     }
 

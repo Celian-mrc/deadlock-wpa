@@ -194,6 +194,59 @@ select { font: inherit; color: inherit; background: var(--card); border: 1px sol
 #detail button { margin-top: 12px; }
 .hbar { display: inline-block; height: 6px; border-radius: 2px; vertical-align: middle; margin-right: 8px; }
 
+/* Fight report */
+.map-tools { display: flex; justify-content: center; margin-top: 8px; }
+.map-tools button[hidden] { display: none; }
+.hc.ult { box-shadow: 0 0 0 2px var(--card), 0 0 0 4px var(--accent); }
+.hc.ult-later { outline: 2px dashed var(--accent); outline-offset: 2px; }
+.hc.away { opacity: 0.4; }
+.report { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; margin-top: 8px; }
+.report h4 { font-size: 12px; font-weight: 500; color: var(--ink-3); margin: 16px 0 8px; }
+.report h4:first-child { margin-top: 0; }
+.setup-row { display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: 4px 12px; align-items: center; padding: 4px 0; }
+.setup-row .icons { gap: 8px; flex-wrap: wrap; }
+.setup-row .icons .hc { --s: 26px; border-width: 2px; }
+.setup-row .muted { grid-column: 2; font-size: 12px; }
+.rank-list { display: grid; grid-template-columns: 20px minmax(0, 96px) minmax(0, 1fr) 40px; gap: 4px 8px; align-items: center; font-size: 12px; }
+.rank-list .hc { --s: 20px; border-width: 1.5px; }
+.rank-list .bar { height: 6px; border-radius: 2px; }
+.rank-list .pct { text-align: right; font-family: var(--mono); color: var(--ink-2); }
+.focus-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.report table { border-collapse: collapse; width: 100%; font-size: 12px; margin-top: 4px; }
+.report th { color: var(--ink-3); font-weight: 400; text-align: right; padding: 4px 6px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.report td { text-align: right; padding: 4px 6px; border-bottom: 1px solid var(--line); white-space: nowrap; font-family: var(--mono); font-variant-numeric: tabular-nums; color: var(--ink-2); }
+.report th:first-child, .report td:first-child { text-align: left; font-family: inherit; }
+.report td .who { display: inline-flex; align-items: center; gap: 8px; color: var(--ink); }
+.report td .who .hc { --s: 20px; border-width: 1.5px; }
+.report td.warn { color: var(--enemy-ink); }
+.report td.ultc { white-space: normal; min-width: 128px; }
+.report td.ultc .back { display: block; font-size: 11px; color: var(--ink-3); }
+.report tr.sep td { border-top: 1px solid var(--axis); }
+.line-item { display: flex; align-items: center; gap: 8px; padding: 4px 0; font-size: 13px; }
+
+/* Aim */
+.aim { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 32px; }
+.aim h4 { font-size: 12px; font-weight: 500; color: var(--ink-3); margin: 0 0 12px; }
+.aim .figure { font-size: 28px; line-height: 32px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.aim .figure small { font-size: 13px; color: var(--ink-2); font-weight: 400; margin-left: 8px; }
+.bullet { position: relative; height: 24px; margin: 12px 0 4px; }
+.bullet .track { position: absolute; left: 0; right: 0; top: 11px; height: 2px; background: var(--grid); }
+.bullet .band { position: absolute; top: 7px; height: 10px; border-radius: 2px; background: var(--raised); border: 1px solid var(--line); }
+.bullet .median { position: absolute; top: 3px; width: 2px; height: 18px; background: var(--ink-3); }
+.bullet .me { position: absolute; top: 5px; width: 14px; height: 14px; border-radius: 50%; margin-left: -7px; border: 2px solid var(--card); }
+.bullet-scale { display: flex; justify-content: space-between; font-size: 11px; color: var(--ink-3); font-family: var(--mono); }
+.kv { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px 16px; font-size: 13px; margin-top: 16px; align-items: baseline; }
+.kv .k { color: var(--ink-2); }
+.kv .v { font-family: var(--mono); font-variant-numeric: tabular-nums; text-align: right; }
+.kv .m { font-size: 12px; color: var(--ink-3); text-align: right; }
+.ab-list { display: grid; grid-template-columns: 28px minmax(0, 1fr) 120px 64px; gap: 12px; align-items: center; font-size: 13px; }
+.ab-list .bar { position: relative; height: 6px; background: var(--grid); border-radius: 2px; }
+.ab-list .bar span { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 2px; background: var(--ally); }
+.ab-list .pct { font-family: var(--mono); text-align: right; color: var(--ink-2); }
+.ab-list .sub { display: block; font-size: 12px; color: var(--ink-3); }
+.callout { font-size: 13px; color: var(--ink-2); margin: -4px 0 12px; }
+.callout strong { font-weight: 500; color: var(--ink); }
+
 /* Player summary */
 .board { border-collapse: collapse; width: 100%; font-size: 13px; }
 .board th { color: var(--ink-3); font-weight: 400; font-size: 12px; text-align: right; padding: 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
@@ -207,6 +260,7 @@ select { font: inherit; color: inherit; background: var(--card); border: 1px sol
 .board tr.sel td:first-child { box-shadow: inset 2px 0 0 var(--accent); }
 .board tr.sep td { border-top: 1px solid var(--axis); }
 .board td.best { color: var(--ink); font-weight: 600; }
+.board td.lowv { color: var(--enemy-ink); } .board td.highv { color: var(--ally-ink); }
 
 /* Timeline and purchases */
 .lower { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; margin-top: 16px; }
@@ -243,7 +297,7 @@ select { font: inherit; color: inherit; background: var(--card); border: 1px sol
 .method strong { color: var(--ink-2); font-weight: 500; }
 @media (max-width: 1100px) {
   main { padding: 24px 16px; }
-  .layout, .state, .lower, .roster, .moments { grid-template-columns: 1fr; }
+  .layout, .state, .lower, .roster, .moments, .report, .aim, .focus-cols { grid-template-columns: 1fr; }
   .stats { grid-template-columns: repeat(2, 1fr); }
   .stat.hero { grid-column: 1 / -1; }
 }
@@ -334,10 +388,11 @@ select { font: inherit; color: inherit; background: var(--card); border: 1px sol
       <div>
         <canvas id="map" width="960" height="960" role="img" aria-label="Player positions and objectives at the selected time"></canvas>
         <div class="map-legend" id="map-legend"></div>
-        <div id="detail"></div>
+        <div class="map-tools"><button type="button" id="full-map" hidden>Full map</button></div>
       </div>
       <div id="team-enemy"></div>
     </div>
+    <div id="detail"></div>
     <div class="legend">
       <span><span class="sw" style="background:var(--weapon)"></span>Weapon</span>
       <span><span class="sw" style="background:var(--vitality)"></span>Vitality</span>
@@ -347,7 +402,13 @@ select { font: inherit; color: inherit; background: var(--card); border: 1px sol
   </section>
 
   <section class="card" style="margin-top:16px">
+    <div class="head"><h2 id="aim-title">Aim and abilities</h2><span class="muted" id="aim-note"></span></div>
+    <div class="aim" id="aim"></div>
+  </section>
+
+  <section class="card" style="margin-top:16px">
     <div class="head"><h2>Player summary</h2><span class="muted">End of match, from Valve's last snapshot. Best value of the match in bold</span></div>
+    <p class="callout" id="aim-callout"></p>
     <div style="overflow-x:auto"><table class="board" id="board"></table></div>
   </section>
 
@@ -369,6 +430,7 @@ select { font: inherit; color: inherit; background: var(--card); border: 1px sol
   <div class="method">
     <p><strong>Method.</strong> Win probability comes from the Deadlock WPA model: draft, ranks and game state, including each hero's souls. Items are not part of it; their value is measured separately, in the purchases list. The model is evaluated at the start, then just before and just after each timed event, and the change at an event is credited to it. A kill's change is shared between the killer and their teammates by their part in the fatal fight: damage, healing and crowd control, rebuilt second by second from Valve's match metadata. A destroyed structure is shared by objective damage.</p>
     <p><strong>Moments.</strong> A fight groups kills that follow each other within 15 seconds and 4,000 units; its value is the sum of their changes. <span id="method-demo"></span> A death is called isolated when no living ally is within 3,000 units; the assist range is about 2,300.</p>
+    <p><strong>Aim.</strong> Accuracy, shots that hit a hero and headshots come from Valve's counters and are compared with the median of the same hero over 3,967 ranked matches. In a fight, bullets on heroes come from the replay, matched to Valve's total for each player, and bullets fired are estimated from the magazine level recorded in the replay. An ability counts as landed when the cast touches at least one opponent; only the ultimate and abilities that damage heroes in most matches count, and traps or summons whose effect comes later are left out.</p>
     <p><strong>Limits.</strong> The economy is only known at Valve's snapshots, every 3 to 5 minutes. Shields given to allies and saves are not credited. WPA measures an association, not a causal effect. <span id="generated"></span></p>
   </div>
 </main>
@@ -417,7 +479,7 @@ const DATA = /*__REVIEW_DATA__*/null;
   const KILL_BY_EVENT = Object.fromEntries(M.kills.map((k, i) => [k.event_id, i]).filter(([e]) => e != null));
   const FIGHT_BY_ID = Object.fromEntries(M.fights.map((f) => [f.id, f]));
 
-  const state = { slot: null, mode: "wp", t: 0, playing: false, focus: null, feed: "all" };
+  const state = { slot: null, mode: "wp", t: 0, playing: false, focus: null, feed: "all", view: null, playUntil: null, replaySpeed: null };
 
   // Default player: the highest contribution.
   const totals = {};
@@ -438,9 +500,10 @@ const DATA = /*__REVIEW_DATA__*/null;
     s.append(svg("use", { href: `#i-${name}` }));
     return s;
   }
-  function heroIcon(slot, { dead = false, size = null, title = null } = {}) {
+  function heroIcon(slot, { dead = false, size = null, title = null, ult = false, ultLater = false, away = false } = {}) {
     const p = P[slot];
-    const n = el("span", { class: "hc " + (p ? side(p.team) : "") + (dead ? " dead" : ""), title: title ?? (p ? p.hero : "NPC"), style: size ? `--s:${size}px` : null });
+    const n = el("span", { class: "hc " + (p ? side(p.team) : "") + (dead ? " dead" : "") + (ult ? " ult" : "") + (ultLater ? " ult-later" : "") + (away ? " away" : ""),
+      title: title ?? (p ? p.hero : "NPC"), style: size ? `--s:${size}px` : null });
     const info = p && DATA.heroes ? DATA.heroes[String(p.hero_id)] : null;
     if (info && info.icon) n.append(el("img", { src: info.icon, alt: "" }));
     else n.textContent = p ? p.hero.slice(0, 2) : "NPC";
@@ -670,9 +733,11 @@ const DATA = /*__REVIEW_DATA__*/null;
   }
   function deathTags(k) {
     if (!k) return [];
-    if (k.ally_distance == null || k.ally_distance > 3000) return ["isolated"];
-    if (k.enemies_near != null && k.allies_near != null && k.enemies_near >= k.allies_near + 2) return [`${k.allies_near + 1} vs ${k.enemies_near}`];
-    return [];
+    const tags = [];
+    if (k.ally_distance == null || k.ally_distance > 3000) tags.push("isolated");
+    else if (k.enemies_near != null && k.allies_near != null && k.enemies_near >= k.allies_near + 2) tags.push(`${k.allies_near + 1} vs ${k.enemies_near}`);
+    if (k.ult_ready) tags.push("ult ready");
+    return tags;
   }
   function playerMoments() {
     const slot = state.slot;
@@ -1134,25 +1199,32 @@ const DATA = /*__REVIEW_DATA__*/null;
     const card = css.getPropertyValue("--card").trim(), accent = css.getPropertyValue("--accent").trim(), muted = css.getPropertyValue("--ink-3").trim();
     const colors = { ally: css.getPropertyValue("--ally").trim(), enemy: css.getPropertyValue("--enemy").trim() };
     const dark = css.colorScheme.includes("dark");
+    const v = state.view || { x0: 0, y0: 0, size: 1000 };  // part of the map shown, on the 0..1000 grid
     ctx.clearRect(0, 0, S, S);
     if (mapImage && mapImage.complete && mapImage.naturalWidth) {
+      const iw = mapImage.naturalWidth, ih = mapImage.naturalHeight;
       ctx.globalAlpha = dark ? 0.9 : 0.45;
-      ctx.drawImage(mapImage, 0, 0, S, S);
+      ctx.drawImage(mapImage, v.x0 / 1000 * iw, v.y0 / 1000 * ih, v.size / 1000 * iw, v.size / 1000 * ih, 0, 0, S, S);
       ctx.globalAlpha = 1;
-    } else { if (!background) buildBackground(); ctx.imageSmoothingEnabled = true; ctx.drawImage(background, 0, 0, S, S); }
-    const sx = (v) => v / 1000 * S;
+    } else {
+      if (!background) buildBackground();
+      const N = background.width;
+      ctx.imageSmoothingEnabled = true;
+      ctx.drawImage(background, v.x0 / 1000 * N, v.y0 / 1000 * N, v.size / 1000 * N, v.size / 1000 * N, 0, 0, S, S);
+    }
+    const sx = (gx) => (gx - v.x0) / v.size * S, sy = (gy) => (gy - v.y0) / v.size * S;
     for (const s of structuresAt(t)) {
-      if (!s.down) drawDisc(s.category, sx(s.x), sx(s.y), 9 * k, s.owner === team() ? colors.ally : colors.enemy, card);
+      if (!s.down) drawDisc(s.category, sx(s.x), sy(s.y), 9 * k, s.owner === team() ? colors.ally : colors.enemy, card);
     }
     for (const r of M.rifts || []) {
       if (t < r.active || t > r.t) continue;
       const pos = DATA.map && DATA.map.rifts && DATA.map.rifts[r.lane === "jaune" ? 0 : 1];
-      if (pos) drawDisc("rift", sx(pos[0]), sx(pos[1]), 10 * k, muted, card);
+      if (pos) drawDisc("rift", sx(pos[0]), sy(pos[1]), 10 * k, muted, card);
     }
     for (const kk of M.kills) {  // kills of the last 8 seconds: a cross where the hero fell
       if (kk.mx == null || t < kk.t || t > kk.t + 8) continue;
       const c = P[kk.victim] && P[kk.victim].team === team() ? colors.ally : colors.enemy;
-      const x = sx(kk.mx), y = sx(kk.my), r = 7 * k;
+      const x = sx(kk.mx), y = sy(kk.my), r = 7 * k;
       ctx.lineCap = "round";
       ctx.lineWidth = 4 * k; ctx.strokeStyle = card;
       ctx.beginPath(); ctx.moveTo(x - r, y - r); ctx.lineTo(x + r, y + r); ctx.moveTo(x + r, y - r); ctx.lineTo(x - r, y + r); ctx.stroke();
@@ -1164,7 +1236,7 @@ const DATA = /*__REVIEW_DATA__*/null;
       if (!path) continue;
       const i = Math.min(t, path.x.length - 1);
       if (path.hp[i] === 0) continue;
-      const x = sx(path.x[i]), y = sx(path.y[i]);
+      const x = sx(path.x[i]), y = sy(path.y[i]);
       const r = (p.slot === state.slot ? 14 : 11) * k;
       ctx.beginPath(); ctx.arc(x, y, r + 2 * k, 0, 2 * Math.PI); ctx.fillStyle = p.team === team() ? colors.ally : colors.enemy; ctx.fill();
       const im = heroImages[p.slot];
@@ -1193,26 +1265,127 @@ const DATA = /*__REVIEW_DATA__*/null;
     return el("div", { class: "feedline" }, [timecode(k.t), killer ? heroIcon(k.killer, { size: 24 }) : icon("death"), abilityIcon(k.source, 22), heroIcon(k.victim, { dead: true, size: 24 }),
       el("span", { text: killText(k) + (src ? ` · ${src.name}` : "") }), k.d0 != null ? valueText(forTeam(k.d0)) : null]);
   }
-  function damageTable(f) {
-    const rows = Object.entries(f.damage || {}).map(([s, v]) => [Number(s), v[0], v[1]]).filter((r) => P[r[0]]);
-    if (!rows.length) return el("div", { class: "sub", text: "Damage per hero needs the match replay" });
-    const max = Math.max(1, ...rows.map((r) => Math.max(r[1], r[2])));
-    rows.sort((a, b) => (P[a[0]].team === team() ? 0 : 1) - (P[b[0]].team === team() ? 0 : 1) || b[1] - a[1]);
-    const table = el("table", {}, [el("tr", {}, ["Hero", "Damage dealt", "Damage taken"].map((h) => el("th", { text: h })))]);
-    for (const [s, dealt, taken] of rows) {
-      const c = P[s].team === team() ? "var(--ally)" : "var(--enemy)";
-      table.append(el("tr", {}, [
-        el("td", {}, el("span", { class: "who" }, [heroIcon(s), hero(s)])),
-        el("td", { class: "num" }, [el("span", { class: "hbar", style: `width:${Math.round(72 * dealt / max)}px;background:${c}` }), fmtInt(dealt)]),
-        el("td", { class: "num" }, [el("span", { class: "hbar", style: `width:${Math.round(72 * taken / max)}px;background:var(--axis)` }), fmtInt(taken)])]));
-    }
-    return table;
-  }
   function fightButton(fight) {
     const b = el("button", { type: "button", text: "Show the whole fight" });
     b.addEventListener("click", () => focusOn("fight", fight, fight.start));
     return b;
   }
+  const OBJECTIVE_NAMES = { tier1: "Guardian", tier2: "Walker", barracks: "Base Guardian", shield_gen: "Shrine", titan: "Patron", core: "Patron",
+    midboss: "Mid-Boss", rift: "Rift", urn: "Urn" };
+  function rankList(byTarget, color) {
+    const rows = Object.entries(byTarget || {}).map(([s, v]) => [Number(s), v]).filter((r) => P[r[0]]).sort((x, y) => y[1] - x[1]);
+    const total = rows.reduce((acc, r) => acc + r[1], 0);
+    if (!total) return el("div", { class: "muted", style: "font-size:12px", text: "No damage" });
+    const max = rows[0][1];
+    const box = el("div", { class: "rank-list" });
+    for (const [s, v] of rows) {
+      box.append(heroIcon(s), el("span", { text: hero(s) }),
+        el("span", { class: "bar", style: `width:${Math.max(2, 100 * v / max)}%;background:${color}` }), el("span", { class: "pct", text: pct(v / total, 0) }));
+    }
+    return box;
+  }
+  function ultCell(st) {
+    if (!st || st.ult == null) return el("td", { text: "—" });
+    const back = st.ult_ready_from != null ? el("span", { class: "back", text: `back from cooldown at ${mmss(st.ult_ready_from)}` }) : null;
+    if (st.ult === "used") {
+      const hits = st.ult_hits ? plural(st.ult_hits, "hit", "hits") : "no hit";
+      return el("td", { class: "ultc" + (st.ult_hits ? "" : " warn") }, [`Used ${mmss(st.ult_at)} · ${hits}`, back]);
+    }
+    if (st.ult === "held") return el("td", { class: "ultc warn" }, ["Not used", back || el("span", { class: "back", text: "ready all fight" })]);
+    return el("td", { class: "ultc", text: "On cooldown" });
+  }
+  function fightReport(f) {
+    const me = team(), them = 1 - me;
+    const left = el("div"), right = el("div");
+    const su = f.setup;
+    if (su) {
+      left.append(el("h4", { text: "Setup at the start" }));
+      for (const k of [me, them]) {
+        const ready = su.ults_ready ? new Set(su.ults_ready[k]) : null;
+        const later = new Map((su.ults_later ? su.ults_later[k] : []).map(([s2, t2]) => [s2, t2]));
+        const bits = [`${su.present[k].length} in the fight`];
+        if (su.dead[k].length) bits.push(`${su.dead[k].map(hero).join(", ")} dead`);
+        if (su.away[k].length) bits.push(`${su.away[k].map(hero).join(", ")} elsewhere`);
+        if (ready) bits.push(`${plural(ready.size, "ult", "ults")} ready` + (later.size ? `, ${later.size} more during the fight` : ""));
+        if (su.networth) bits.push(`${compact(su.networth[k])} souls`);
+        left.append(el("div", { class: "setup-row" }, [
+          el("span", { class: k === me ? "ally-ink" : "enemy-ink", text: k === me ? ours() : "Opponents" }),
+          el("span", { class: "icons" }, [...su.present[k].map((s) => heroIcon(s, { ult: ready ? ready.has(s) : false, ultLater: later.has(s),
+            title: hero(s) + (ready && ready.has(s) ? " · ult ready" : later.has(s) ? ` · ult ready at ${mmss(later.get(s))}` : ready ? " · ult on cooldown" : "") })),
+            ...su.dead[k].map((s) => heroIcon(s, { dead: true, title: `${hero(s)} · dead` })), ...su.away[k].map((s) => heroIcon(s, { away: true, title: `${hero(s)} · elsewhere` }))]),
+          el("span", { class: "muted", text: bits.join(" · ") })]));
+      }
+      if (su.networth) {
+        const d = su.networth[me] - su.networth[them];
+        left.append(el("div", { class: "line-item muted", text: `${d >= 0 ? "Ahead" : "Behind"} by ${compact(Math.abs(d))} souls at the start. Amber ring: ultimate ready at the start; dashed: back from cooldown during the fight` }));
+      }
+    }
+    left.append(el("h4", { text: "How it went" }));
+    if (f.engage && P[f.engage.slot]) {
+      const src = sourceInfo(f.engage.ability);
+      left.append(el("div", { class: "line-item" }, [timecode(f.engage.t), heroIcon(f.engage.slot, { size: 22 }), abilityIcon(f.engage.ability, 20),
+        el("span", { text: `${hero(f.engage.slot)} opened on ${hero(f.engage.victim)}` + (src ? ` with ${src.name}` : "") })]));
+    }
+    f.kills.forEach((i, n) => {
+      const line = killFeedLine(M.kills[i]);
+      if (n === 0) line.append(el("span", { class: "tag", style: "color:var(--ink-3)", text: "first death" }));
+      left.append(line);
+    });
+    const conv = f.conversion || [];
+    left.append(el("h4", { text: "In the next minute" }));
+    if (!conv.length) left.append(el("div", { class: "line-item muted", text: "No objective taken by either team" }));
+    for (const [t, kind, k] of conv) {
+      left.append(el("div", { class: "line-item" }, [timecode(t), icon(kind === "core" ? "titan" : kind),
+        el("span", { class: k === me ? "ally-ink" : "enemy-ink", text: `${OBJECTIVE_NAMES[kind] || kind} for ${k === me ? "us" : "them"}` }),
+        el("span", { class: "muted", text: `+${t - f.end} s` })]));
+    }
+    if (f.focus) {
+      right.append(el("h4", { text: "Where the damage went" }));
+      right.append(el("div", { class: "focus-cols" }, [
+        el("div", {}, [el("div", { class: "muted", style: "font-size:12px;margin-bottom:8px", text: `From ${ours()}` }), rankList(f.focus[me], "var(--ally)")]),
+        el("div", {}, [el("div", { class: "muted", style: "font-size:12px;margin-bottom:8px", text: "From the opponents" }), rankList(f.focus[them], "var(--enemy)")])]));
+    }
+    if (f.stats) {
+      right.append(el("h4", { text: "Each hero in the fight" }));
+      const table = el("table", {}, [el("tr", {}, ["Hero", "Dealt", "Taken", "Bullets hit", "Abilities hit", "Ultimate"].map((h) => el("th", { text: h })))]);
+      const rows = Object.entries(f.stats).map(([s, st]) => [Number(s), st]).filter((r) => P[r[0]])
+        .sort((x, y) => (P[x[0]].team === me ? 0 : 1) - (P[y[0]].team === me ? 0 : 1) || y[1].dealt - x[1].dealt);
+      let first = true, prevTeam = null;
+      for (const [s, st] of rows) {
+        const acc = st.shots ? st.bullets / st.shots : null;
+        const tr = el("tr", { class: prevTeam != null && prevTeam !== P[s].team ? "sep" : null }, [
+          el("td", {}, el("span", { class: "who" }, [heroIcon(s), hero(s)])),
+          el("td", { text: fmtInt(st.dealt) }), el("td", { text: fmtInt(st.taken) }),
+          el("td", { text: st.shots ? `${st.bullets}/${fmtInt(st.shots)} · ${pct(acc, 0)}` : st.bullets ? `${st.bullets} hits` : "—" }),
+          el("td", { class: st.casts >= 2 && st.landed / st.casts < 0.5 ? "warn" : null, text: st.casts ? `${st.landed}/${st.casts}` : "—" }),
+          ultCell(st)]);
+        prevTeam = P[s].team; first = false;
+        table.append(tr);
+      }
+      right.append(table, el("div", { class: "muted", style: "font-size:12px;margin-top:8px",
+        text: "Bullets hit: bullets that hit a hero, out of an estimate of the bullets fired (magazine level in the replay, scaled to Valve's shot count). Abilities hit: casts that hit at least one opponent, for abilities made to hit one. Ultimate: used during the fight, ready but not used, or on cooldown the whole fight" }));
+    } else {
+      right.append(el("div", { class: "sub", text: "Fight details need the match replay" }));
+    }
+    return el("div", { class: "report" }, [left, right]);
+  }
+  function zoomOn(f) {
+    if (f.mx == null) return null;
+    const size = 380;
+    const clamp = (v) => Math.max(0, Math.min(1000 - size, v));
+    return { x0: clamp(f.mx - size / 2), y0: clamp(f.my - size / 2), size };
+  }
+  function replayFight(f) {
+    state.view = zoomOn(f);
+    state.focus = { type: "fight", ref: f, key: momentKey("fight", f) };
+    setTime(Math.max(0, f.start - 5));
+    state.playUntil = f.end + 3; state.replaySpeed = 4;
+    state.playing = true; setPlayIcon(); last = null; requestAnimationFrame(tick);
+    updateMapTools();
+  }
+  function updateMapTools() { $("full-map").hidden = !state.view; }
+  $("full-map").addEventListener("click", () => { state.view = null; updateMapTools(); renderMap(Math.floor(state.t)); });
+
   function renderDetail() {
     const box = $("detail");
     box.textContent = "";
@@ -1220,19 +1393,12 @@ const DATA = /*__REVIEW_DATA__*/null;
     if (!f) return;
     const ref = f.ref;
     if (f.type === "fight") {
+      const replay = el("button", { type: "button", text: "Replay the fight" });
+      replay.addEventListener("click", () => replayFight(ref));
       box.append(el("h3", {}, [icon("fight"), fightTitle(ref), el("span", { class: "muted mono", text: `${mmss(ref.start)}–${mmss(ref.end)}` }),
-        zoneText(ref.zone) ? el("span", { class: "muted", text: zoneText(ref.zone) }) : null, ref.d0 != null ? valueText(forTeam(ref.d0)) : null]));
-      ref.kills.forEach((i) => box.append(killFeedLine(M.kills[i])));
-      const ults = M.highlights.filter((h) => h.kind === "ulti" && h.t >= ref.start - 3 && h.t <= ref.end && (h.enemies.length || h.allies.length));
-      if (ults.length) {
-        box.append(el("div", { class: "sub", text: "Ultimates in this fight" }));
-        for (const h of ults) {
-          const what = h.enemies.length ? `hit ${plural(h.enemies.length, "hero", "heroes")}` : `on ${plural(h.allies.length, "ally", "allies")}`;
-          box.append(el("div", { class: "feedline" }, [heroIcon(h.slot, { size: 22 }), abilityIcon(h.ability, 22), el("span", { text: `${sourceInfo(h.ability)?.name ?? "Ultimate"} ${what}` }),
-            ...(h.enemies.length ? h.enemies : h.allies).map((s) => heroIcon(s, { size: 20 }))]));
-        }
-      }
-      box.append(damageTable(ref));
+        zoneText(ref.zone) ? el("span", { class: "muted", text: zoneText(ref.zone) }) : null, ref.d0 != null ? valueText(forTeam(ref.d0)) : null,
+        el("span", { style: "margin-left:auto" }, replay)]));
+      box.append(fightReport(ref));
     } else if (f.type === "kill" || (f.type === "credit" && ["kill", "participation", "mort"].includes(ref[3]))) {
       const k = f.type === "kill" ? ref : killOfCredit(ref);
       if (!k) return;
@@ -1293,6 +1459,8 @@ const DATA = /*__REVIEW_DATA__*/null;
   }
   function focusOn(type, ref, t) {
     state.focus = { type, ref, key: momentKey(type, ref) };
+    state.view = type === "fight" ? zoomOn(ref) : null;
+    updateMapTools();
     setTime(t);
     $("detail").scrollIntoView({ block: "nearest", behavior: "smooth" });
   }
@@ -1308,6 +1476,8 @@ const DATA = /*__REVIEW_DATA__*/null;
       ["Objective damage", (p) => p.final?.objective_damage, (p) => fmtInt(p.final?.objective_damage ?? 0)],
       ["Last hits", (p) => p.final?.last_hits, (p) => fmtInt(p.final?.last_hits ?? 0)],
       ["Accuracy", (p) => p.final?.accuracy, (p) => p.final?.accuracy == null ? "—" : pct(p.final.accuracy, 0)],
+      ["vs hero median", () => null, (p) => { const d = accuracyGap(p); return d == null ? "—" : (d >= 0 ? "+" : "\u2212") + Math.abs(Math.round(d)) + " pts"; }],
+      ["Abilities landed", () => null, (p) => { const a = abilitiesLanded(p.slot); return a ? `${pct(a.landed / a.casts, 0)} (${a.landed}/${a.casts})` : "—"; }],
       ["Contribution", (p) => totals[p.slot] || 0, (p) => pts(totals[p.slot] || 0)],
     ];
     const table = $("board");
@@ -1318,10 +1488,105 @@ const DATA = /*__REVIEW_DATA__*/null;
     order.forEach((p, i) => {
       const tr = el("tr", { class: [(p.slot === state.slot ? "sel" : ""), (i === 6 ? "sep" : "")].join(" ").trim() || null }, [
         el("td", {}, el("span", { class: "who" }, [heroIcon(p.slot), p.hero])),
-        ...cols.map(([, v, f], j) => el("td", { class: v(p) != null && v(p) === best[j] ? "best" : null, text: f(p) }))]);
+        ...cols.map(([h, v, f], j) => el("td", { class: (v(p) != null && v(p) === best[j] ? "best" : "") + gapClass(h, p) || null, text: f(p) }))]);
       tr.addEventListener("click", () => selectPlayer(p.slot));
       table.append(tr);
     });
+    renderCallout();
+  }
+  const AIM_GAP = 5;  // accuracy points below (or above) the hero median worth pointing out
+  function accuracyGap(p) {
+    const ref = DATA.precision && DATA.precision[String(p.hero_id)];
+    if (!ref || p.final?.accuracy == null) return null;
+    return 100 * (p.final.accuracy - ref.median);
+  }
+  function abilitiesLanded(slot) {
+    const a = M.aim && M.aim[String(slot)];
+    if (!a || !a.abilities.length) return null;
+    const casts = a.abilities.reduce((x, e) => x + e.casts, 0), landed = a.abilities.reduce((x, e) => x + e.landed, 0);
+    return casts ? { casts, landed } : null;
+  }
+  function gapClass(header, p) {
+    if (header === "vs hero median") { const d = accuracyGap(p); return d == null ? "" : d <= -AIM_GAP ? " lowv" : d >= AIM_GAP ? " highv" : ""; }
+    if (header === "Abilities landed") { const a = abilitiesLanded(p.slot); return a && a.casts >= 5 && a.landed / a.casts < 0.5 ? " lowv" : ""; }
+    return "";
+  }
+  function renderCallout() {
+    const box = $("aim-callout");
+    box.textContent = "";
+    const low = DATA.players.map((p) => [p, accuracyGap(p)]).filter(([, d]) => d != null && d <= -AIM_GAP).sort((a, b) => a[1] - b[1]);
+    const missed = [];
+    for (const p of DATA.players) {
+      const a = M.aim && M.aim[String(p.slot)];
+      if (!a) continue;
+      for (const e of a.abilities) if (e.casts >= 4 && e.landed / e.casts < 0.5) missed.push([p, e]);
+    }
+    missed.sort((x, y) => x[1].landed / x[1].casts - y[1].landed / y[1].casts);
+    const parts = [];
+    if (low.length) parts.push(el("span", {}, [el("strong", { text: "Below their hero's usual accuracy: " }), low.map(([p, d]) => `${p.hero} \u2212${Math.abs(Math.round(d))} pts`).join(", ") + ". "]));
+    if (missed.length) parts.push(el("span", {}, [el("strong", { text: "Abilities that mostly missed in fights: " }),
+      missed.slice(0, 4).map(([p, e]) => `${p.hero}'s ${sourceInfo(e.ability)?.name ?? "ability"} ${e.landed} of ${e.casts}`).join(", ") + "."]));
+    if (!parts.length) parts.push("Nobody stands out for missing their shots or abilities in this match.");
+    box.append(...parts);
+  }
+
+  // --- Aim and abilities of the selected player ------------------------------------------------------------
+  function renderAim() {
+    const p = P[state.slot];
+    const a = M.aim && M.aim[String(p.slot)];
+    const ref = DATA.precision && DATA.precision[String(p.hero_id)];
+    $("aim-title").textContent = `${p.hero}'s aim and abilities`;
+    $("aim-note").textContent = ref ? `Compared with ${fmtInt(ref.players)} ${p.hero} players in 3,967 ranked matches` : "";
+    const box = $("aim");
+    box.textContent = "";
+    const left = el("div"), right = el("div");
+    left.append(el("h4", { text: "Bullets" }));
+    if (a && a.shots) {
+      const acc = a.hit / a.shots;
+      left.append(el("div", { class: "figure" }, [pct(acc, 1), el("small", { text: `accuracy over ${fmtInt(a.shots)} shots` })]));
+      if (ref) {
+        const lo = Math.min(ref.q1, acc) - 0.05, hi = Math.max(ref.q3, acc) + 0.05;
+        const X = (v) => `${100 * (v - lo) / (hi - lo)}%`;
+        const d = 100 * (acc - ref.median);
+        left.append(el("div", { class: "bullet", role: "img", "aria-label": `Accuracy ${pct(acc)}; ${p.hero} median ${pct(ref.median)}, middle half ${pct(ref.q1, 0)} to ${pct(ref.q3, 0)}` }, [
+          el("span", { class: "track" }), el("span", { class: "band", style: `left:${X(ref.q1)};width:calc(${X(ref.q3)} - ${X(ref.q1)})` }),
+          el("span", { class: "median", style: `left:${X(ref.median)}` }),
+          el("span", { class: "me", style: `left:${X(acc)};background:${d <= -AIM_GAP ? "var(--enemy)" : "var(--ally)"}` })]),
+          el("div", { class: "bullet-scale" }, [el("span", { text: pct(lo, 0) }), el("span", { text: pct(hi, 0) })]),
+          el("div", { class: "muted", style: "font-size:12px;margin-top:4px", text: `${Math.abs(d) < 1 ? "At" : d > 0 ? `${Math.round(d)} pts above` : `${Math.round(-d)} pts below`} the ${p.hero} median (${pct(ref.median, 0)}). Grey band: the middle half of ${p.hero} players, ${pct(ref.q1, 0)} to ${pct(ref.q3, 0)}` }));
+      }
+      const kv = el("div", { class: "kv" });
+      const row = (k, v, m) => kv.append(el("span", { class: "k", text: k }), el("span", { class: "v", text: v }), el("span", { class: "m", text: m || "" }));
+      row("Shots that hit a hero", pct(a.hero_hits / a.shots, 1), ref ? `median ${pct(ref.hero_share, 1)}` : "");
+      if (a.hero_hits >= 20) row("Headshots on heroes", pct(a.crits / a.hero_hits, 1), ref && ref.headshots != null ? `median ${pct(ref.headshots, 1)}` : "");
+      const phase = (from, to) => {
+        const rows = a.phases.filter((x) => x[0] >= from && x[0] < to);
+        const n = rows.reduce((s, x) => s + x[3], 0);
+        return n >= 50 ? rows.reduce((s, x) => s + x[2] * x[3], 0) / n : null;
+      };
+      for (const [label, from, to] of [["Accuracy, first 10 minutes", 0, 600], ["Accuracy, 10 to 25 minutes", 600, 1500], ["Accuracy, after 25 minutes", 1500, 1e9]]) {
+        const v = phase(from, to);
+        if (v != null) row(label, pct(v, 1), "");
+      }
+      left.append(kv);
+      left.append(el("div", { class: "muted", style: "font-size:12px;margin-top:12px", text: "Accuracy counts every shot, on heroes, troopers and neutrals, from Valve's counters" }));
+    } else left.append(el("div", { class: "empty", text: "No shot counters for this player" }));
+
+    right.append(el("h4", { text: "Abilities in fights" }));
+    if (a && a.abilities.length) {
+      const list = el("div", { class: "ab-list" });
+      for (const e of a.abilities) {
+        const s = sourceInfo(e.ability);
+        const rate = e.landed / e.casts;
+        list.append(abilityIcon(e.ability) || el("span"),
+          el("span", {}, [s ? s.name : "Ability", el("span", { class: "sub", text: `${e.landed} of ${plural(e.casts, "cast", "casts")} hit` + (e.heroes > e.landed ? ` · ${e.heroes} heroes in total` : "") })]),
+          el("span", { class: "bar" }, el("span", { style: `width:${100 * rate}%;background:${rate < 0.5 ? "var(--enemy)" : "var(--ally)"}` })),
+          el("span", { class: "pct", text: pct(rate, 0) }));
+      }
+      right.append(list, el("div", { class: "muted", style: "font-size:12px;margin-top:12px",
+        text: "Casts in a fight (the caster deals or takes hero damage within 3 seconds) that hit at least one opponent. Only the ultimate and abilities that deal damage to heroes in most matches count; heals, shields and movement do not" }));
+    } else right.append(el("div", { class: "empty", text: M.demo ? "No ability cast in a fight" : "Ability casts need the match replay" }));
+    box.append(left, right);
   }
 
   // --- Purchases -----------------------------------------------------------------------------------------
@@ -1390,9 +1655,12 @@ const DATA = /*__REVIEW_DATA__*/null;
   function tick(now) {
     if (!state.playing) return;
     if (last != null) {
-      const t = state.t + (now - last) / 1000 * Number($("speed").value);
-      if (t >= END) { state.playing = false; setPlayIcon(); }
-      state.t = Math.min(END, t);
+      const t = state.t + (now - last) / 1000 * (state.replaySpeed || Number($("speed").value));
+      const stop = state.playUntil != null ? Math.min(END, state.playUntil) : END;
+      const ended = t >= stop;
+      if (ended) { state.playing = false; state.playUntil = null; state.replaySpeed = null; setPlayIcon(); }
+      state.t = Math.min(stop, t);
+      if (ended) { setTime(state.t); return; }
       slider.value = Math.floor(state.t);
       $("clock").textContent = mmss(state.t);
       const ti = Math.floor(state.t);
@@ -1403,13 +1671,14 @@ const DATA = /*__REVIEW_DATA__*/null;
   }
   $("play").addEventListener("click", () => {
     state.playing = !state.playing;
+    state.playUntil = null; state.replaySpeed = null;
     setPlayIcon();
     if (state.playing) { if (state.t >= END) state.t = 0; last = null; requestAnimationFrame(tick); }
     else setTime(state.t);
   });
 
   function renderAll() {
-    renderHeader(); renderRoster(); renderStats(); renderScore(); renderTeamMoments(); renderPlayerMoments(); renderBoard();
+    renderHeader(); renderRoster(); renderStats(); renderScore(); renderTeamMoments(); renderPlayerMoments(); renderAim(); renderBoard();
     renderChartLegend(); renderFilters(); renderFeed(); renderMapLegend(); renderPurchases();
     setTime(state.t);
   }
