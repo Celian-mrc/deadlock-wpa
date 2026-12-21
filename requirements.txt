@@ -7,3 +7,4 @@ joblib>=1.5
 matplotlib>=3.10
 zstandard>=0.23
 pyarrow>=20.0
+pillow>=10.0
