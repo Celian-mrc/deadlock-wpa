@@ -294,6 +294,18 @@ def farm_references() -> dict:
     return out
 
 
+def death_risk():
+    """Modèle de risque de mort dans les 10 s (saves_study.py, models/risque_mort.txt), pour les sauvetages : une
+    fonction qui prend des lignes de variables (review_moments.risk_features) et rend les probabilités. None si le
+    modèle n'a pas été entraîné sur cette machine : la page n'affiche alors pas de sauvetage."""
+    path = PROJECT_ROOT / "models" / "risque_mort.txt"  # saves_study.RISK_MODEL_PATH
+    if not path.exists():
+        return None
+    import lightgbm as lgb
+    booster = lgb.Booster(model_file=str(path))
+    return lambda rows: booster.predict(np.asarray(rows, dtype=float)).tolist()
+
+
 def shot_stats(mi: dict) -> dict[int, list]:
     """Tirs cumulés de chaque joueur à chaque relevé : (instant, touchés, manqués, balles sur héros, headshots)."""
     return {p["player_slot"]: [(s["time_stamp_s"], s.get("shots_hit") or 0, s.get("shots_missed") or 0,
@@ -469,7 +481,7 @@ def page_data(con, mi: dict, anonymous: bool, demo: dict | None = None) -> dict:
             WHERE destroyed_time_s IS NOT NULL AND owner_team IN ('Team0', 'Team1')""").fetchall()],
         world, demo, (map_info or {}).get("lanes") or [], shot_stats(mi),
         weapon_ids={i for i, x in catalog.items() if x.get("type") == "weapon"}, offensive=offensive,
-        bosses=[(t, k) for t, _, k, _ in bosses if k is not None])
+        bosses=[(t, k) for t, _, k, _ in bosses if k is not None], risk=death_risk() if demo else None)
     for k in moments["kills"]:  # positions de la page : grille de la minicarte
         if k["x"] is not None:
             px, py = to_map(k["x"], k["y"], radius)

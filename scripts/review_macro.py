@@ -7,13 +7,14 @@
 - économie de chaque joueur : sources de souls, souls perdues, temps mort, farm et premiers objets de palier 3 et 4
   comparés à la médiane du héros au même rang (docs/donnees/farm-heros.csv) ;
 - participation aux combats ;
+- ganks de la phase de voie : combats livrés dans une voie avant 10 minutes avec au moins un héros d'une autre voie ;
 - points forts et points à corriger de chaque joueur, tirés de tout ce qui précède et des moments
   (review_moments.py). Ce sont des pistes de revue : chaque note donne ses chiffres et son seuil.
 """
 
 import math
 
-from review_moments import _pos, zone
+from review_moments import OBJECTIVE_SOON_S, RISK_NEAR, _pos, zone
 
 LANE_NAMES = {1: "jaune", 4: "bleue", 6: "verte"}  # voies des joueurs (assigned_lane) et des démos
 LANING_END_S = 600        # bilan des voies à 10 minutes
@@ -33,6 +34,8 @@ PRESENT_SHARE = 0.8
 DEAD_SHARE = 0.15         # mort au moins 15 % de la partie
 LOST_SHARE = 0.08         # souls perdues à la mort : au moins 8 % du net worth final
 LANE_GAP = 1000           # voie gagnée ou perdue : au moins 1 000 souls d'écart à 10 minutes
+MIN_DEATHS_NOTE = 2       # morts isolées, trop avancées, avant un objectif… : à partir de 2
+MIN_GANKS_NOTE = 2        # ganks réussis ou ratés : à partir de 2
 
 
 def interpolate(snaps: list[tuple], t: float) -> float | None:
@@ -215,8 +218,57 @@ def attendance(fight_list: list[dict], team_of: dict[int, int]) -> dict[str, dic
     return out
 
 
+def ganks(players: list[dict], moments: dict, paths: dict, lanes: list[dict]) -> list[dict]:
+    """Ganks de la phase de voie : combats (un kill isolé compte comme un combat) dont le premier kill a lieu avant
+    LANING_END_S, dans une voie, et auxquels prend part au moins un héros d'une autre voie.
+
+    Prennent part à un kill : le tueur et ses assistants (démo) ou, sans démo, le tueur et les adversaires de la
+    victime à moins de 2 300 unités (portée d'assistance), ainsi que la victime. Une entrée par équipe qui fait tourner
+    quelqu'un : voie, héros venus d'ailleurs et leurs voies, kills obtenus et morts subies dans le combat, valeur du combat (d0, du
+    point de vue de Team0)."""
+    lane_of = {p["slot"]: LANE_NAMES.get(p.get("lane")) for p in players}
+    team_of = {p["slot"]: p["team"] for p in players}
+    kills = moments.get("kills") or []
+    out = []
+    for f in moments.get("fights") or []:
+        ks = [kills[i] for i in f["kills"]]
+        if not ks or ks[0]["t"] >= LANING_END_S or not f.get("zone"):
+            continue
+        z = "lane:bleue" if f["zone"] == "midboss" else f["zone"]
+        if not z.startswith("lane:"):
+            continue
+        lane = z[5:]
+        part: list[set[int]] = [set(), set()]
+        for k in ks:
+            victim_team = team_of.get(k["victim"])
+            if victim_team is None:
+                continue
+            part[victim_team].add(k["victim"])
+            if k["killer"] in team_of:
+                part[team_of[k["killer"]]].add(k["killer"])
+            if k.get("assisters") is not None:
+                helpers = [a for a in k["assisters"] if a in team_of]
+            else:
+                here = _pos(paths, k["victim"], max(k["t"] - 1, 0))
+                helpers = []
+                for other, team in team_of.items():
+                    there = _pos(paths, other, max(k["t"] - 1, 0)) if here else None
+                    if (team != victim_team and there and there[2] > 0
+                            and math.hypot(there[0] - here[0], there[1] - here[1]) <= RISK_NEAR):
+                        helpers.append(other)
+            for a in helpers:
+                part[team_of[a]].add(a)
+        for team in (0, 1):
+            rotators = sorted(s for s in part[team] if lane_of.get(s) and lane_of[s] != lane)
+            if rotators:
+                out.append({"t": int(ks[0]["t"]), "lane": lane, "team": team, "rotators": rotators, "fight": f["id"],
+                            "from": sorted({lane_of[r] for r in rotators}),
+                            "kills": f["deaths"][1 - team], "deaths": f["deaths"][team], "d0": f.get("d0")})
+    return out
+
+
 def notes(players: list[dict], moments: dict, econ: dict, attend: dict, lanes10: list[dict], precision: dict,
-          end_t: int) -> dict[str, dict]:
+          end_t: int, gank_list: list[dict] | None = None) -> dict[str, dict]:
     """Points forts et points à corriger de chaque joueur : [code, valeur de tri, paramètres]. La page les écrit.
     Au plus 3 de chaque, les plus marqués d'abord."""
     team_of = {p["slot"]: p["team"] for p in players}
@@ -260,11 +312,32 @@ def notes(players: list[dict], moments: dict, econ: dict, attend: dict, lanes10:
             bad.append(["ult_held", 0.15 * len(held), {"count": len(held), "t": held[0]["start"]}])
         my_deaths = [k for k in moments.get("kills") or [] if k["victim"] == s]
         isolated = [k for k in my_deaths if k.get("ally_distance") is None or k["ally_distance"] > 3000]
-        if len(isolated) >= 2:
+        if len(isolated) >= MIN_DEATHS_NOTE:
             bad.append(["isolated_deaths", 0.08 * len(isolated), {"count": len(isolated), "deaths": len(my_deaths), "t": isolated[0]["t"]}])
         ult_deaths = [k for k in my_deaths if k.get("ult_ready")]
-        if len(ult_deaths) >= 2:
+        if len(ult_deaths) >= MIN_DEATHS_NOTE:
             bad.append(["died_with_ult", 0.08 * len(ult_deaths), {"count": len(ult_deaths), "t": ult_deaths[0]["t"]}])
+        ahead = [k for k in my_deaths if k.get("overextended")]
+        if len(ahead) >= MIN_DEATHS_NOTE:
+            bad.append(["overextended", 0.08 * len(ahead), {"count": len(ahead), "deaths": len(my_deaths), "t": ahead[0]["t"]}])
+        costly = [k for k in my_deaths if k.get("lost_soon")]
+        if len(costly) >= MIN_DEATHS_NOTE:
+            kinds = sorted({kind for k in costly for t, kind in k["lost_while_dead"] if t - k["t"] <= OBJECTIVE_SOON_S})
+            bad.append(["objective_while_dead", 0.06 * len(costly),
+                        {"count": len(costly), "deaths": len(my_deaths), "kinds": kinds, "t": costly[0]["t"]}])
+        saved = [h for h in hl if h["kind"] == "sauvetage"]
+        if saved:
+            top = max(saved, key=lambda h: h["risk"])
+            good.append(["saves", 0.2 * len(saved) + 0.1,
+                         {"count": len(saved), "t": top["t"], "risk": top["risk"], "target": top["target"]}])
+        mine = [g for g in gank_list or [] if s in g["rotators"]]
+        won = [g for g in mine if g["kills"] > g["deaths"]]
+        lost = [g for g in mine if g["deaths"] > g["kills"]]
+        if len(won) >= MIN_GANKS_NOTE:
+            good.append(["ganks_won", 0.1 * len(won), {"count": len(won), "total": len(mine), "t": won[0]["t"],
+                                                       "kills": sum(g["kills"] for g in won)}])
+        if len(lost) >= MIN_GANKS_NOTE:
+            bad.append(["ganks_lost", 0.1 * len(lost), {"count": len(lost), "total": len(mine), "t": lost[0]["t"]}])
         e = econ.get(key) or {}
         farm = e.get("farm") or {}
         mark = farm.get("20") or farm.get("10")
@@ -314,9 +387,10 @@ def build(players: list[dict], paths: dict, lanes: list[dict], end_t: int, momen
     econ = economy(players, stats, deaths, end_t, rank_tier, reference, firsts)
     attend = attendance(moments["fights"], team_of)
     zones, shares = presence(paths, team_of, lanes, end_t)
+    gank_list = ganks(players, moments, paths, lanes)
     return {
         "presence": zones, "presence_share": shares, "lanes10": lanes10, "fronts": fronts(demo),
         "neutral": neutral_presence(paths, team_of, moments.get("rifts") or [], rift_sites, bosses),
-        "power_ups": power_ups(buffs), "economy": econ, "attendance": attend,
-        "notes": notes(players, moments, econ, attend, lanes10, precision, end_t),
+        "power_ups": power_ups(buffs), "economy": econ, "attendance": attend, "ganks": gank_list,
+        "notes": notes(players, moments, econ, attend, lanes10, precision, end_t, gank_list),
     }

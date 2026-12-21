@@ -462,7 +462,8 @@ select { font: inherit; color: inherit; background: var(--card); border: 1px sol
     <h4 class="sub-h">Minute by minute</h4>
     <div id="macro-timeline"></div>
     <div class="macro-cols">
-      <div><h4 class="sub-h">Rifts and Mid-Boss</h4><div id="neutral"></div></div>
+      <div><h4 class="sub-h">Rifts and Mid-Boss</h4><div id="neutral"></div>
+        <h4 class="sub-h" style="margin-top:24px">Ganks before 10:00 <span class="muted">fights in a lane joined by a hero from another lane</span></h4><div id="ganks"></div></div>
       <div><h4 class="sub-h">Economy <span class="muted">souls compared with the same hero at this rank</span></h4><div style="overflow-x:auto"><table class="econ" id="economy"></table></div></div>
     </div>
   </section>
@@ -523,9 +524,9 @@ select { font: inherit; color: inherit; background: var(--card); border: 1px sol
 
   <div class="method">
     <p><strong>Method.</strong> Win probability comes from the Deadlock WPA model: draft, ranks and game state, including each hero's souls. Items are not part of it; their value is measured separately, in the purchases list. The model is evaluated at the start, then just before and just after each timed event, and the change at an event is credited to it. A kill's change is shared between the killer and their teammates by their part in the fatal fight: damage, healing and crowd control, rebuilt second by second from Valve's match metadata. A destroyed structure is shared by objective damage.</p>
-    <p><strong>Moments.</strong> A fight groups kills that follow each other within 15 seconds and 4,000 units; its value is the sum of their changes. <span id="method-demo"></span> A death is called isolated when no living ally is within 3,000 units; the assist range is about 2,300.</p>
+    <p><strong>Moments.</strong> A fight groups kills that follow each other within 15 seconds and 4,000 units; its value is the sum of their changes. <span id="method-demo"></span> A death is called isolated when no living ally is within 3,000 units; the assist range is about 2,300. A death is ahead of the wave when it happens in a lane, at least 1,500 units past the most advanced trooper of the hero's own wave, on the enemy half of the map (match replay). An objective counts as lost after a death when the opponents take it within 30 seconds, while the hero is still dead. <span id="method-saves"></span></p>
     <p><strong>Aim.</strong> Accuracy, shots that hit a hero and headshots come from Valve's counters and are compared with the median of the same hero over 3,967 ranked matches. In a fight, bullets on heroes come from the replay, matched to Valve's total for each player, and bullets fired are estimated from the magazine level recorded in the replay. An ability counts as landed when the cast touches at least one opponent; only the ultimate and abilities that damage heroes in most matches count, and traps or summons whose effect comes later are left out.</p>
-    <p><strong>Coach summary and macro.</strong> Phases are fixed: laning to 10 minutes, mid game to 25, late game after. The game turns in the five minutes where the winner gained the most win probability. Lanes at 10 minutes compare the souls of each lane's starting players. Farm and first tier 4 item are compared with the same hero in ranked matches of the same average rank (362,098 matches); souls by source, souls lost on death and statue buffs come from Valve's counters. Lane control is, for each minute, where the waves met: the midpoint between the most advanced troopers of each team, from the match replay; a wave past a Guardian is shown darker. A lane is the band within 1,000 units of its zipline: 47 of the 51 neutral camps fall outside it, and laners stay inside it 87 % of the time early on. Each cell of a hero's row is the zone where they spent most of that minute; the percentages are shares of the whole match, from a position every 3 seconds, so short trips count. The jungle is split by the half of the map it lies in, and the centre counts with the blue lane, which crosses it. Notes flag clear gaps only: accuracy 5 points from the hero median, abilities under 50 % or over 75 % on at least 6 casts, farm in the bottom or top quarter, first tier 4 item 3 minutes late or 2 minutes early, absent from 40 % of team fights, dead 15 % of the match, souls lost on death over 8 % of net worth, a lane 1,000 souls behind or ahead. They are leads for a review, not verdicts.</p>
+    <p><strong>Coach summary and macro.</strong> Phases are fixed: laning to 10 minutes, mid game to 25, late game after. The game turns in the five minutes where the winner gained the most win probability. Lanes at 10 minutes compare the souls of each lane's starting players. Farm and first tier 4 item are compared with the same hero in ranked matches of the same average rank (362,098 matches); souls by source, souls lost on death and statue buffs come from Valve's counters. Lane control is, for each minute, where the waves met: the midpoint between the most advanced troopers of each team, from the match replay; a wave past a Guardian is shown darker. A gank is a fight in a lane before 10 minutes joined by at least one hero from another lane, from the starting lanes; a fight with no kill is not seen. A lane is the band within 1,000 units of its zipline: 47 of the 51 neutral camps fall outside it, and laners stay inside it 87 % of the time early on. Each cell of a hero's row is the zone where they spent most of that minute; the percentages are shares of the whole match, from a position every 3 seconds, so short trips count. The jungle is split by the half of the map it lies in, and the centre counts with the blue lane, which crosses it. Notes flag clear gaps only: accuracy 5 points from the hero median, abilities under 50 % or over 75 % on at least 6 casts, farm in the bottom or top quarter, first tier 4 item 3 minutes late or 2 minutes early, absent from 40 % of team fights, dead 15 % of the match, two deaths or more isolated, ahead of the wave or followed by a lost objective, two ganks or more won or lost, souls lost on death over 8 % of net worth, a lane 1,000 souls behind or ahead. They are leads for a review, not verdicts.</p>
     <p><strong>Limits.</strong> The economy is only known at Valve's snapshots, every 3 to 5 minutes. Shields given to allies and saves are not credited. WPA measures an association, not a causal effect. <span id="generated"></span></p>
   </div>
 </main>
@@ -690,7 +691,7 @@ const DATA = /*__REVIEW_DATA__*/null;
     if (type === "kill") return `kill:${ref.t}:${ref.victim}`;
     if (type === "rift") return `rift:${ref.t}`;
     if (type === "urn") return `urn:${ref.t}`;
-    if (type === "highlight") return `hl:${ref.kind}:${ref.t}:${ref.slot}`;
+    if (type === "highlight") return `hl:${ref.kind}:${ref.t}:${ref.slot}${ref.target != null ? `:${ref.target}` : ""}`;
     if (type === "credit") return `credit:${ref[1]}:${ref[2]}:${ref[3]}`;
     return `${type}:${ref.t}`;
   }
@@ -832,6 +833,8 @@ const DATA = /*__REVIEW_DATA__*/null;
     if (k.ally_distance == null || k.ally_distance > 3000) tags.push("isolated");
     else if (k.enemies_near != null && k.allies_near != null && k.enemies_near >= k.allies_near + 2) tags.push(`${k.allies_near + 1} vs ${k.enemies_near}`);
     if (k.ult_ready) tags.push("ult ready");
+    if (k.overextended) tags.push("ahead of wave");
+    if (k.lost_soon) tags.push("objective lost");
     return tags;
   }
   function playerMoments() {
@@ -856,6 +859,8 @@ const DATA = /*__REVIEW_DATA__*/null;
       .sort((a, b) => Math.abs(b[4]) - Math.abs(a[4]));
     [...byValue.filter((c) => c[4] > 0).slice(0, 3), ...byValue.filter((c) => c[4] < 0).slice(0, 2)]
       .forEach((c) => picked.push({ type: "credit", t: c[1], ref: c, score: 5 + 100 * Math.abs(c[4]) }));
+    hl.filter((h) => h.kind === "sauvetage").sort((a, b) => b.risk - a.risk).slice(0, 3)
+      .forEach((h) => picked.push({ type: "highlight", t: h.t, ref: h, score: 6 + 10 * h.risk }));
     hl.filter((h) => h.kind === "parade").slice(0, 1).forEach((h) => picked.push({ type: "highlight", t: h.t, ref: h, score: 2 }));
     return picked.sort((a, b) => b.score - a.score).slice(0, 8).sort((a, b) => a.t - b.t);
   }
@@ -895,6 +900,11 @@ const DATA = /*__REVIEW_DATA__*/null;
         icons: el("span", { class: "icons" }, h.kills.map((i) => heroIcon(M.kills[i].victim, { dead: true }))) });
     }
     if (h.kind === "parade") return momentRow({ ...row, lead: icon("parry"), title: `Parried ${hero(h.target)}` });
+    if (h.kind === "sauvetage") {
+      const src = sourceInfo(h.ability);
+      return momentRow({ ...row, lead: abilityIcon(h.ability), title: `Saved ${hero(h.target)}`,
+        meta: [src ? src.name : "Ability", `${pct(h.risk, 0)} risk of dying within 10 s`], icons: heroIcon(h.target) });
+    }
     const s = sourceInfo(h.ability);
     const name = s ? s.name : "Ultimate";
     if (h.wasted) {
@@ -910,7 +920,7 @@ const DATA = /*__REVIEW_DATA__*/null;
     const box = $("player-moments");
     box.textContent = "";
     $("player-moments-title").textContent = `${P[state.slot].hero}'s key moments`;
-    $("player-moments-note").textContent = M.demo ? "Ultimates, multi-kills, and the kills and deaths that mattered most"
+    $("player-moments-note").textContent = M.demo ? "Ultimates, saves, multi-kills, and the kills and deaths that mattered most"
       : "Kills and deaths that mattered most. Ultimates need the match replay";
     for (const m of playerMoments()) box.append(playerMomentRow(m));
     if (!box.children.length) box.append(el("div", { class: "empty", text: "No key moment for this player" }));
@@ -1099,7 +1109,7 @@ const DATA = /*__REVIEW_DATA__*/null;
   }
   const FILTERS = [["all", "All"], ["fights", "Kills"], ["objectives", "Objectives"], ["player", null]];
   function passes(item) {
-    if (state.feed === "all") return item.type !== "highlight" || (item.ref.kind === "ulti" && (item.ref.enemies.length >= 2 || item.ref.slot === state.slot));
+    if (state.feed === "all") return item.type !== "highlight" || item.ref.kind === "sauvetage" || (item.ref.kind === "ulti" && (item.ref.enemies.length >= 2 || item.ref.slot === state.slot));
     if (state.feed === "fights") return item.type === "kill";
     if (state.feed === "objectives") return ["structure", "midboss", "rift", "urn", "fin"].includes(item.type);
     if (state.feed === "player") return involves(item);
@@ -1127,6 +1137,11 @@ const DATA = /*__REVIEW_DATA__*/null;
     if (item.type === "highlight") {
       const h = item.ref;
       if (h.kind === "parade") return [heroIcon(h.slot), icon("parry"), heroIcon(h.target), el("span", { class: "txt", text: `${hero(h.slot)} parried ${hero(h.target)}` })];
+      if (h.kind === "sauvetage") {
+        const src = sourceInfo(h.ability);
+        return [heroIcon(h.slot), abilityIcon(h.ability, 22), heroIcon(h.target),
+          el("span", { class: "txt", text: `${hero(h.slot)}'s ${src ? src.name : "ability"} saved ${hero(h.target)} · ${pct(h.risk, 0)} risk of dying` })];
+      }
       const s = sourceInfo(h.ability);
       const targets = h.enemies.length ? h.enemies : h.allies;
       const what = h.enemies.length ? `hit ${plural(h.enemies.length, "hero", "heroes")}` : h.allies.length ? `on ${plural(h.allies.length, "ally", "allies")}` : "hit nobody";
@@ -1501,8 +1516,13 @@ const DATA = /*__REVIEW_DATA__*/null;
       box.append(killFeedLine(k));
       if (k.ally_distance !== undefined) {
         const near = k.ally_distance == null ? "no living ally" : `nearest ally ${fmtInt(k.ally_distance)} units away`;
-        box.append(el("div", { class: "sub" }, [`When ${hero(k.victim)} died: ${near}, ${plural(k.enemies_near ?? 0, "opponent", "opponents")} and ${plural(k.allies_near ?? 0, "ally", "allies")} within 3,000 units`,
+        const wave = k.wave_gap == null ? "" : `, ${fmtInt(Math.abs(k.wave_gap))} units ${k.wave_gap >= 0 ? "ahead of" : "behind"} their own wave${k.overextended ? " in enemy territory" : ""}`;
+        box.append(el("div", { class: "sub" }, [`When ${hero(k.victim)} died: ${near}, ${plural(k.enemies_near ?? 0, "opponent", "opponents")} and ${plural(k.allies_near ?? 0, "ally", "allies")} within 3,000 units${wave}`,
           ...deathTags(k).map((x) => el("span", { class: "tag", text: x }))]));
+      }
+      if (k.lost_while_dead && k.lost_while_dead.length) {
+        box.append(el("div", { class: "sub", text: `While ${hero(k.victim)} was dead (${dur(k.duration)}), the opponents took: `
+          + k.lost_while_dead.map(([t, kind]) => `${OBJECTIVE_NAMES[kind] || kind} at ${mmss(t)}`).join(", ") }));
       }
       const c = DATA.contributions[String(k.event_id)];
       if (c) {
@@ -1518,6 +1538,15 @@ const DATA = /*__REVIEW_DATA__*/null;
     } else if (f.type === "highlight") {
       const h = ref;
       if (h.kind === "parade") { box.append(el("h3", {}, [icon("parry"), `${hero(h.slot)} parried ${hero(h.target)}`, el("span", { class: "muted mono", text: mmss(h.t) })])); return; }
+      if (h.kind === "sauvetage") {
+        const src = sourceInfo(h.ability);
+        box.append(el("h3", {}, [abilityIcon(h.ability, 24), `${hero(h.slot)}'s ${src ? src.name : "ability"} saved ${hero(h.target)}`, el("span", { class: "muted mono", text: mmss(h.t) })]));
+        box.append(el("div", { class: "sub", text: `Just before, ${hero(h.target)} was at ${h.hp}% health with ${plural(h.enemies_near, "opponent", "opponents")} within 2,300 units: `
+          + `${pct(h.risk, 0)} risk of dying within 10 seconds, from the death-risk model. ${hero(h.target)} survived.` }));
+        const fight = M.fights.find((x) => x.kills.length >= 2 && h.t >= x.start - 3 && h.t <= x.end);
+        if (fight) box.append(fightButton(fight));
+        return;
+      }
       if (h.kind === "multikill") {
         box.append(el("h3", {}, [heroIcon(h.slot, { size: 24 }), `${hero(h.slot)}: ${plural(h.count, "kill", "kills")} in ${h.end - h.t} s`, h.d0 != null ? valueText(forTeam(h.d0)) : null]));
         h.kills.forEach((i) => box.append(killFeedLine(M.kills[i])));
@@ -1564,6 +1593,7 @@ const DATA = /*__REVIEW_DATA__*/null;
   // --- Coach summary --------------------------------------------------------------------------------------
   const X_ = DATA.macro || null;
   const LANE_LABEL = { jaune: "Yellow lane", bleue: "Blue lane", verte: "Green lane" };
+  const LANE_SHORT = { jaune: "yellow", bleue: "blue", verte: "green" };
   const signed = (n) => (n >= 0 ? "+" : "\u2212") + fmtInt(Math.abs(n));
   const dur = (sec) => `${Math.floor(Math.abs(sec) / 60)}:${String(Math.round(Math.abs(sec) % 60)).padStart(2, "0")}`;
   function wpAt(t) { const i = lastAtOrBefore(DATA.wp, t); return wpTeam(i >= 0 ? DATA.wp[i][1] : DATA.wp[0][1]); }
@@ -1670,6 +1700,12 @@ const DATA = /*__REVIEW_DATA__*/null;
     ult_held: (q) => `Ultimate ready but not used in ${plural(q.count, "lost fight", "lost fights")}`,
     isolated_deaths: (q) => `${q.count} of ${plural(q.deaths, "death", "deaths")} with no ally within assist range`,
     died_with_ult: (q) => `Died ${q.count} times with the ultimate ready`,
+    overextended: (q) => `${q.count} of ${plural(q.deaths, "death", "deaths")} at least 1,500 units ahead of their own wave, in enemy territory`,
+    objective_while_dead: (q) => `${q.count} of ${plural(q.deaths, "death", "deaths")} followed within 30 s by an objective lost: ${q.kinds.map((k) => OBJECTIVE_NAMES[k] || k).join(", ")}`,
+    saves: (q) => q.count > 1 ? `Saved allies ${q.count} times; the closest call: ${hero(q.target)}, ${pct(q.risk, 0)} risk of dying`
+      : `Saved ${hero(q.target)}, who had a ${pct(q.risk, 0)} risk of dying within 10 s`,
+    ganks_won: (q) => `${q.count} of ${plural(q.total, "gank", "ganks")} before 10:00 won, ${plural(q.kills, "kill", "kills")}`,
+    ganks_lost: (q) => `${q.count} of ${plural(q.total, "gank", "ganks")} before 10:00 lost more heroes than they killed`,
     farm_high: (q) => `${fmtInt(q.souls)} souls at ${q.minute} minutes, in the top quarter for this hero (median ${fmtInt(q.median)})`,
     farm_low: (q) => `${fmtInt(q.souls)} souls at ${q.minute} minutes, in the bottom quarter for this hero (median ${fmtInt(q.median)})`,
     spike_early: (q) => `First tier 4 item at ${mmss(q.t)}, ${dur(q.median - q.t)} earlier than usual for this hero`,
@@ -1769,6 +1805,11 @@ const DATA = /*__REVIEW_DATA__*/null;
       if (free) bits.push(`${free} of ours taken uncontested`);
       if (given) bits.push(`${given} left to them uncontested`);
       items.push(["rift", `Rifts ${got.length}–${lost.length}` + (bits.length ? `: ${bits.join(", ")}.` : ".")]);
+    }
+    const gk = [me, them].map((k) => (X_.ganks || []).filter((g) => g.team === k));
+    if (gk[0].length + gk[1].length) {
+      const tally = (gs, who) => gs.length ? `${gs.length} of ${who} (${plural(gs.reduce((a, g) => a + g.kills, 0), "kill", "kills")} for ${plural(gs.reduce((a, g) => a + g.deaths, 0), "death", "deaths")})` : `none of ${who}`;
+      items.push(["fight", `Ganks before 10:00: ${tally(gk[0], "ours")}, ${tally(gk[1], "theirs")}.`]);
     }
     const farm = DATA.players.filter((p) => p.team === me).map((p) => [p, (X_.economy[String(p.slot)] || {}).farm || {}])
       .map(([p, f]) => [p, f["20"] || f["10"]]).filter(([, f]) => f).map(([p, f]) => [p, f.souls / f.median - 1]);
@@ -1915,7 +1956,38 @@ const DATA = /*__REVIEW_DATA__*/null;
         el("td", { class: a && a.fights >= 3 && a.away / a.fights >= 0.4 ? "lowv" : null, text: a && a.fights ? `${a.present} of ${a.fights}` : "—" })]));
     });
   }
-  function renderMacro() { renderTakeaways(); renderTimeline(); renderNeutral(); renderEconomy(); }
+  function renderGanks() {
+    const box = $("ganks");
+    box.textContent = "";
+    if (!X_) return;
+    const me = team(), them = 1 - me;
+    // One row per fight: both teams may have brought a hero from another lane.
+    const byFight = new Map();
+    for (const g of X_.ganks || []) {
+      const row = byFight.get(g.fight) || { t: g.t, lane: g.lane, fight: g.fight, side: [null, null] };
+      row.side[g.team === me ? 0 : 1] = g;
+      byFight.set(g.fight, row);
+    }
+    const rows = [...byFight.values()].sort((a, b) => a.t - b.t);
+    if (!rows.length) box.append(el("div", { class: "empty", text: "No gank before 10:00" }));
+    const from = (g) => `from the ${g.from.map((l) => LANE_SHORT[l]).join(" and ")} ${g.from.length > 1 ? "lanes" : "lane"}`;
+    for (const r of rows) {
+      const f = FIGHT_BY_ID[r.fight];
+      const kills = f ? f.deaths[them] : 0, deaths = f ? f.deaths[me] : 0;
+      const who = r.side[0] && r.side[1] ? "Both teams ganked" : r.side[0] ? "Our gank" : "Their gank";
+      const tc = timecode(r.t);
+      tc.style.cursor = "pointer";
+      tc.addEventListener("click", () => f ? focusOn("fight", f, f.start) : setTime(r.t));
+      const sides = r.side.map((g) => g ? el("span", { class: "icons", style: "display:inline-flex;gap:4px;align-items:center" },
+        [...g.rotators.map((s2) => heroIcon(s2)), el("span", { class: "muted", text: from(g) })]) : null);
+      box.append(el("div", { class: "neutral-row" }, [tc, icon("fight"), el("span", {}, [
+        el("span", { class: r.side[0] && !r.side[1] ? "ally-ink" : r.side[1] && !r.side[0] ? "enemy-ink" : null, text: `${who} · ${LANE_LABEL[r.lane].toLowerCase()}` }),
+        el("span", { class: "muted", text: ` · ${plural(kills, "kill", "kills")} for ${plural(deaths, "death", "deaths")}` }),
+        el("div", { style: "display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:4px;align-items:center" },
+          [sides[0], sides[0] && sides[1] ? el("span", { class: "vs", text: "vs" }) : null, sides[1]])])]));
+    }
+  }
+  function renderMacro() { renderTakeaways(); renderTimeline(); renderNeutral(); renderGanks(); renderEconomy(); }
 
   // --- Player summary ---------------------------------------------------------------------------------
   function renderBoard() {
@@ -2137,6 +2209,9 @@ const DATA = /*__REVIEW_DATA__*/null;
   $("method-demo").textContent = M.demo
     ? "The match replay adds every ultimate and the heroes it hits, by damage or by effect, the source of each killing blow, exact assists, Rifts, the Urn, Mid-Boss crystals and each hero's damage during fights."
     : "Without the match replay, ultimates, Rifts, the Urn and Mid-Boss crystals are unknown.";
+  $("method-saves").textContent = M.saves_model
+    ? "A save is an ability that reaches an ally (heal, shield, teleport, invulnerability…) whose risk of dying within 10 seconds was 25 % or more just before, and who survives. The risk comes from a model trained on 8.6 million situations of 1,987 ranked matches: health, health lost over 3 seconds, opponents and allies nearby, minute of play (AUC 0.946 on held-out matches). It sees what the match data shows, not what the ability changed; escapes on oneself are not counted."
+    : M.demo ? "Saves need the death-risk model (scripts/saves_study.py) on this machine." : "Saves need the match replay.";
   $("generated").textContent = `Page generated on ${DATA.generated} by scripts/match_review.py.`;
   $("theme").addEventListener("click", () => {
     const dark = getComputedStyle(document.documentElement).colorScheme.includes("dark");

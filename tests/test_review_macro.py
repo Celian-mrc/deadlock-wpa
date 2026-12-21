@@ -122,3 +122,36 @@ def test_notes():
     moments["fights"] = []
     out = rx.notes(pair, moments, calm_econ, {}, [], {"101": {"median": 0.55}}, 1800)
     assert [n[0] for n in out["1"]["bad"]] == ["ult_wasted", "aim_low"]
+
+
+
+def test_ganks_before_ten_minutes():
+    # Emplacements 1-2 voie jaune, 3-4 bleue, 5-6 verte (et de même 7 à 12).
+    paths = {s: path([(0, -9000 if s <= 6 else 9000, 100)] * 700) for s in range(1, 13)}  # chacun dans sa base
+    paths[4] = path([(-7000, 500, 100)] * 700)
+    paths[9] = path([(-7000, 1000, 100)] * 700)        # assistant probable sans démo : à 500 unités de la victime
+    kills = [{"t": 300, "victim": 7, "killer": 3, "assisters": [1], "duration": 10, "x": -7000, "y": 0},
+             {"t": 302, "victim": 4, "killer": 8, "assisters": None, "duration": 10, "x": -7000, "y": 500},
+             {"t": 400, "victim": 1, "killer": 7, "assisters": [], "duration": 10, "x": 3500, "y": 3000},
+             {"t": 650, "victim": 2, "killer": 11, "assisters": [], "duration": 10, "x": -7000, "y": 0}]
+    fights = [{"id": 1, "kills": [0, 1], "zone": "lane:jaune", "deaths": [1, 1], "d0": 0.0},
+              {"id": 2, "kills": [2], "zone": "jungle", "deaths": [1, 0], "d0": -0.01},
+              {"id": 3, "kills": [3], "zone": "lane:jaune", "deaths": [1, 0], "d0": -0.02}]   # après 10 minutes
+    out = rx.ganks(PLAYERS, {"kills": kills, "fights": fights}, paths, LANES)
+    assert out == [
+        {"t": 300, "lane": "jaune", "team": 0, "rotators": [3, 4], "fight": 1, "from": ["bleue"], "kills": 1, "deaths": 1, "d0": 0.0},
+        {"t": 300, "lane": "jaune", "team": 1, "rotators": [9], "fight": 1, "from": ["bleue"], "kills": 1, "deaths": 1, "d0": 0.0}]
+
+
+def test_notes_deaths_saves_and_ganks():
+    kills = [{"t": t, "victim": 1, "killer": 7, "assisters": [], "ally_distance": 500, "ult_ready": False,
+              "overextended": True, "lost_soon": True, "lost_while_dead": [[t + 5, "tier1"]]} for t in (300, 500)]
+    moments = {"kills": kills, "fights": [], "highlights": [
+        {"kind": "sauvetage", "t": 700, "slot": 1, "target": 2, "ability": 5, "risk": 0.4}], "aim": {}}
+    ganks = [{"t": 200, "rotators": [1], "kills": 2, "deaths": 0}, {"t": 400, "rotators": [1], "kills": 1, "deaths": 0}]
+    out = rx.notes(PLAYERS, moments, {}, {}, [], {}, 1800, ganks)["1"]
+    bad = {code: q for code, _, q in out["bad"]}
+    good = {code: q for code, _, q in out["good"]}
+    assert bad["overextended"]["count"] == 2 and bad["objective_while_dead"]["kinds"] == ["tier1"]
+    assert good["saves"] == {"count": 1, "t": 700, "risk": 0.4, "target": 2}
+    assert good["ganks_won"]["count"] == 2 and good["ganks_won"]["kills"] == 3
