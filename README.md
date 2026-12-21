@@ -294,12 +294,12 @@ Les valeurs par objet et par héros sont publiées dans [`docs/donnees/`](docs/d
 
 ![Revue d'une partie : les joueurs, la probabilité de victoire au fil de la partie avec les objectifs, et le bilan des objectifs](docs/img/revue-partie.png)
 
-`scripts/match_review.py` produit la revue d'une partie : une page HTML autonome, qui s'ouvre dans un navigateur sans connexion. On clique sur un héros pour l'analyser. La page montre :
+`scripts/match_review.py` produit la revue d'une partie : une page HTML autonome, en anglais, qui s'ouvre dans un navigateur sans connexion. On clique sur un héros pour l'analyser. La page montre :
 
-- **la probabilité de victoire** de son équipe au fil de la partie, ou sa contribution cumulée. Les combats y sont marqués, et chaque objectif est placé au-dessus de la courbe (Guardians, Walkers, Base Guardians, Shrines, Patron, Mid-Boss, Rifts, Urnes), à la couleur de l'équipe qui en profite ;
+- **la probabilité de victoire** de son équipe au fil de la partie, ou sa contribution cumulée. Les combats y sont marqués, et chaque objectif est posé sur la courbe, à l'instant où il tombe (Guardians, Walkers, Base Guardians, Shrines, Patron, Mid-Boss, Rifts, Urnes), dans la couleur de l'équipe qui en profite ;
 - **le bilan des objectifs** des deux équipes : kills, structures, Mid-Boss, cristaux, Rifts et Urnes livrées ;
-- **les moments clés de la partie** : les combats et les objectifs qui ont le plus fait bouger la probabilité de victoire. Un combat, c'est par exemple « Combat gagné · 5 kills pour 1 mort, entre les voies, +19,6 points », avec les héros tombés de chaque côté ;
-- **les moments clés du héros** : ses ultis et les héros qu'ils touchent (« Death Slam : 3 héros touchés, puis 1 kill dans la foulée »), ses multi-kills, et ses kills et morts qui ont le plus compté, avec la capacité ou l'objet du coup fatal. Une mort loin de tout allié porte la mention « isolé » ;
+- **les moments clés de la partie** : les combats et les objectifs qui ont le plus fait bouger la probabilité de victoire. Un combat, c'est par exemple « Won fight · 5 kills for 1 death », entre les voies, +19,6 points, avec les héros tombés de chaque côté ;
+- **les moments clés du héros** : ses ultis et les héros qu'ils touchent (« Death Slam hit 3 heroes », suivi d'un kill), ses multi-kills, et ses kills et morts qui ont le plus compté, avec la capacité ou l'objet du coup fatal. Une mort loin de tout allié porte la mention « isolated » ;
 
 ![Revue d'une partie : moments clés de la partie et du héros, avec les icônes du jeu](docs/img/revue-moments.png)
 
@@ -326,7 +326,9 @@ La revue fonctionne pour toute partie que deadlock-api a enregistrée, y compris
 
 **La démo de la partie** apporte ce que les métadonnées ne donnent pas, ou seulement à 3 minutes près : chaque ulti et les héros qu'il touche (par ses dégâts ou ses effets), la capacité de chaque coup fatal, les assistants exacts, les Rifts, l'Urne, chaque cristal du Mid-Boss et les dégâts entre héros seconde par seconde. `scripts/demo_events.py` la télécharge (environ 300 Mo), en extrait ces événements (quelques dizaines de Ko, dans `data/reviews/demos/`) puis l'efface. Il tourne dans l'environnement des démos (`.venv-demos`, ou l'interpréteur que donne `WPA_DEMO_PYTHON`). Une revue prend alors environ une minute, contre quelques secondes sans démo. Quand la démo n'est pas disponible, la page se construit avec les métadonnées seules : combats, objectifs et morts isolées restent, sans les ultis, les Rifts, l'Urne ni les cristaux.
 
-Les icônes des héros, des objets et des capacités et la carte viennent de l'API d'assets de deadlock-api. Elles sont gardées dans `data/reference/assets/` et intégrées à la page, qui n'appelle aucun serveur à l'affichage.
+Les icônes des héros, des objets et des capacités et la carte viennent de l'API d'assets de deadlock-api. Elles sont gardées dans `data/reference/assets/` et intégrées à la page, qui n'appelle aucun serveur à l'affichage. L'API place chaque structure par le coin d'une case de 10 % de la carte : la page la recentre, ce qui la pose sur la position relevée dans les démos.
+
+La mise en forme suit le skill [unslop](https://github.com/heydamir/unslop) de Damir Sokolovsky (CC BY 4.0) : cadre neutre, une seule couleur d'accent, le bleu et le rouge réservés aux deux équipes, des timecodes qui placent la lecture à l'instant.
 
 La page ne contient ni identifiant de compte ni nom de joueur : les joueurs y sont désignés par leur héros. `--compte` sélectionne un joueur par son identifiant sans l'écrire dans la page. Les revues restent dans `data/reviews/`, hors du dépôt. Le modèle a appris sur les parties classées du 5 novembre au 2 décembre : pour une partie récente, il ignore les patchs suivants, et le script prévient si la partie n'est pas une partie classée en mode Normal.
 

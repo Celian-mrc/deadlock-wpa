@@ -10,8 +10,8 @@ puis passe par les mêmes étapes que le reste du projet :
 3. partage de chaque kill selon la contribution au combat fatal (kill_contribution.py : dégâts, soins et contrôles
    reconstitués à la seconde). Un kill sans contribution reconstituée garde la règle du projet ;
 4. les moments de la partie (review_moments.py) : combats, objectifs, kills, actions marquantes de chaque héros ;
-5. une page HTML autonome (templates/review.html), avec les icônes et la carte du jeu (review_assets.py) :
-   rien n'est chargé depuis Internet à l'affichage.
+5. une page HTML autonome, en anglais (templates/review.html), avec les icônes et la carte du jeu
+   (review_assets.py) : rien n'est chargé depuis Internet à l'affichage.
 
 Si la démo de la partie est disponible, demo_events.py en extrait les ultis et leurs cibles, la capacité de
 chaque coup fatal, les Rifts, l'Urne, les cristaux du Mid-Boss et les parades. Il tourne dans l'environnement
@@ -358,7 +358,7 @@ def page_data(con, mi: dict, anonymous: bool, demo: dict | None = None) -> dict:
         bought = con.execute("""SELECT t, item_id, sold_time_s FROM items
                                 WHERE player_slot = ? AND item_type = 'upgrade' ORDER BY t""", [slot]).fetchall()
         players.append({
-            "slot": slot, "team": int(team[-1]), "hero_id": hero_id, "hero": heroes.get(hero_id, f"Héros {hero_id}"),
+            "slot": slot, "team": int(team[-1]), "hero_id": hero_id, "hero": heroes.get(hero_id, f"Hero {hero_id}"),
             "kills": kills, "deaths": deaths, "assists": assists, "net_worth": net_worth, "abandon_t": abandon,
             "snapshots": [list(s) for s in snaps],
             "items": [[t, item_id, sold, value_of(hero_id, item_id, t, sold)] for t, item_id, sold in bought]})
@@ -447,7 +447,10 @@ def page_data(con, mi: dict, anonymous: bool, demo: dict | None = None) -> dict:
                              "cost": int(ref["cost"] or 0), "icon": (assets["items"].get(str(i)) or {}).get("icon")}
     minimap = None
     if map_info:
-        minimap = {"image": map_info["image"], "objectives": map_info["objectives"],
+        minimap = {"image": map_info["image"],
+                   "structures": [{"owner": st["owner"], "category": st["category"], "lane": st["lane"],
+                                   "x": round(st["rel"][0] * MAP_SIZE), "y": round(st["rel"][1] * MAP_SIZE)}
+                                  for st in map_info["structures"]],
                    "rifts": [[int(v) for v in to_map(x, y, radius)] for x, y in map_info["rifts"]],
                    "urn_pads": [[int(v) for v in to_map(x, y, radius)] for x, y in map_info["urn_pads"]]}
 

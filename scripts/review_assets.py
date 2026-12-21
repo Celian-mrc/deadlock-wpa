@@ -92,10 +92,21 @@ def map_assets() -> dict | None:
         if name:
             lanes.append({"name": name, "color": z["color"], "points": pts[::4]})
     ents = m.get("entities") or {}
+    # Les positions d'objectifs de l'API sont le coin haut-gauche d'une case de 10 % de la carte : leur centre est
+    # 0,05 plus loin. Vérifié sur la démo : centre = position des Walkers et des Patrons à moins de 1 pixel sur 1 024.
+    # « core » (Patron, phase 2) tombe hors de la carte : le Patron garde la position de « titan », la même entité.
+    structures = []
+    for key, pos in (m.get("objective_positions") or {}).items():
+        parts = key.split("_")  # team0_tier1_3, team1_titan
+        if len(parts) < 2 or parts[1] == "core" or not parts[0].startswith("team"):
+            continue
+        structures.append({"owner": int(parts[0][4:]), "category": parts[1],
+                           "lane": parts[2] if len(parts) > 2 else None,
+                           "rel": [pos["left_relative"] + 0.05, pos["top_relative"] + 0.05]})
     return {
         "image": image_uri(m["images"].get("minimap"), MAP_PX),
         "radius": m["radius"],
-        "objectives": m.get("objective_positions") or {},
+        "structures": structures,
         "rifts": [e["position"][:2] for e in ents.get("unstable_rifts") or []],
         "urn_pads": [e["position"][:2] for e in ents.get("soul_urn_pads") or []],
         "lanes": lanes,
