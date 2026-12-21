@@ -17,6 +17,7 @@ Probabilité de victoire en cours de partie et *Win Probability Added* (WPA) par
 - [x] Le WPA d'un joueur reflète-t-il son niveau ? Étude sur 360 192 parties : [docs/etude-joueurs.md](docs/etude-joueurs.md)
 - [x] Partager chaque kill selon la contribution réelle au combat (dégâts, soins, contrôles), reconstituée à la seconde et vérifiée sur des démos : [docs/etude-partage-kills.md](docs/etude-partage-kills.md)
 - [x] Ce que valent les sauvetages de Quantum Entanglement (Dynamo) : [docs/etude-sauvetages.md](docs/etude-sauvetages.md)
+- [x] Revue d'une partie, y compris une partie du jour : page HTML interactive (`scripts/match_review.py`)
 
 ## Lancer le pipeline
 
@@ -47,6 +48,7 @@ Les tests tournent sur un match fictif construit à la main (`tests/conftest.py`
 - l'attribution du WPA : conservation à ±0,5, partage entre événements simultanés, partage d'un kill avec les assistants, partage selon les dégâts, Rejuvenator volé, fin de partie ;
 - l'étude sur les joueurs : les trois règles de partage d'un kill, les composantes de variance, et un niveau estimé qui n'utilise que les parties précédentes ;
 - la lecture des métadonnées de Valve (décodage protobuf) et la reconstruction des contributions : matrice par tranche, recalage d'une trajectoire décalée, deux morts dans la même tranche, soins, conversion des contrôles en dégâts ;
+- la conversion des métadonnées d'une partie au format du data lake, pour la revue : rang moyen, rang absent, structures, Mid-Boss, objets, souls des assistances ;
 - le nommage des fichiers extraits, qui ne doit pas confondre deux partitions, et le choix des fichiers source qui couvrent une période.
 
 `check_tables.py` complète ces tests sur les vraies données.
@@ -255,6 +257,30 @@ Quantum Entanglement téléporte Dynamo et, en lancement alternatif, les alliés
 | Total | 77 | 12,0 | 7 | +5,0 | +20,2 |
 
 Sur ces 39 lancers de 2 parties, le sort rapporte environ 10 points de probabilité de victoire par partie. C'est du même ordre que tout le WPA individuel moyen d'un Dynamo : +8,5 points par partie avec la règle du projet, +5,6 avec le partage selon la contribution. Ce chiffre illustre la méthode, ce n'est pas une estimation : deux parties, un seul joueur de Dynamo. Le modèle ne voit pas non plus les menaces que Dynamo anticipe, comme une capacité ultime adverse sur le point d'être lancée. Le détail est dans le [rapport](docs/etude-sauvetages.md).
+
+## Revue d'une partie
+
+![Revue d'une partie : contribution du joueur, probabilité de victoire, moments clés et chronologie](docs/img/revue-partie.png)
+
+`scripts/match_review.py` produit la revue d'une partie : une page HTML autonome, qui s'ouvre dans un navigateur sans connexion. On y choisit le joueur analysé, et elle montre :
+
+- la probabilité de victoire de son équipe au fil de la partie, ou sa contribution cumulée ;
+- ses cinq moments clés : les gains et les pertes les plus importants qui lui sont crédités ;
+- la chronologie des kills, structures, Mid-Boss et Rejuvenator, avec la valeur de chacun ;
+- l'état de la partie à n'importe quel instant : probabilité de victoire, scores, souls, objets et positions sur une minicarte, avec une lecture accélérée ;
+- pour chaque kill, la part de chaque coéquipier selon ses dégâts, soins et contrôles pendant le combat fatal.
+
+Dans la revue, un kill est partagé selon la contribution au combat plutôt qu'à égalité. L'étude précédente montre que cette règle n'est pas plus stable, mais elle décrit mieux qui a fait chaque kill, et c'est ce qu'une revue doit montrer.
+
+```bash
+python scripts/match_review.py <match_id> --ouvrir         # data/reviews/<match_id>.html, ouverte dans le navigateur
+python scripts/match_review.py <match_id> --joueur Dynamo  # joueur sélectionné à l'ouverture
+python scripts/match_review.py <match_id> --anonyme        # sans numéro de partie ni date
+```
+
+La revue fonctionne pour toute partie que deadlock-api a enregistrée, y compris celles du jour. Le script télécharge le fichier de métadonnées de la partie (environ 1 Mo) et le convertit au format du data lake. Il applique ensuite le même SQL et le même modèle que le reste du projet. Sur 25 parties tirées au hasard, les tables obtenues sont identiques, ligne à ligne, à celles construites depuis le data lake. Le calcul prend environ une seconde.
+
+La page ne contient aucun identifiant de compte : les joueurs y sont désignés par leur héros. `--compte` sélectionne un joueur par son identifiant sans l'écrire dans la page. Les revues restent dans `data/reviews/`, hors du dépôt. Le modèle a appris sur les parties classées du 5 novembre au 2 décembre : pour une partie récente, il ignore les patchs suivants, et le script prévient si la partie n'est pas une partie classée en mode Normal.
 
 ## Ce que montrent les contrôles
 
