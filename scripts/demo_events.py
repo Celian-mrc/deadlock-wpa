@@ -11,6 +11,7 @@ métadonnées ne donnent pas, ou seulement à 3 minutes près :
   enregistré à chaque tick) ;
 - l'ulti de chaque héros : quand il est appris, et chaque période où il est en recharge ;
 - toutes les 5 secondes, le net worth de chaque héros (le champ des souls non dépensées reste à 0 dans les démos) ;
+- toutes les 5 secondes, la ligne de front de chaque voie : le trooper le plus avancé de chaque équipe ;
 - les Rifts (apparition, capture, équipe, voie), l'Urne (porteur, livraison), le Mid-Boss (mort, chaque cristal
   cassé et par quelle équipe) et les parades réussies.
 
@@ -35,7 +36,8 @@ from boon import Demo
 from demo_extract import download_demo, get_json
 from lake import data_dir, utf8_output
 
-VERSION = 4
+VERSION = 5
+FRONT_STEP_S = 5         # pas de la ligne de front de chaque voie
 DIRECT_S = 3.0           # un effet qui commence à moins de 3 s d'un lancer en est la suite directe
 CAST_WINDOW_S = 8.0      # effets rattachés au lancer le plus proche, à 8 s au plus
 ECONOMY_STEP_S = 5       # pas des relevés de net worth
@@ -237,6 +239,28 @@ def economy(demo: Demo, clock: Clock) -> dict[str, list]:
     return out
 
 
+def lane_fronts(demo: Demo, clock: Clock) -> list[list]:
+    """Ligne de front de chaque voie, toutes les FRONT_STEP_S secondes : [seconde, voie, équipe, y, troopers].
+
+    Pour chaque équipe, y du trooper vivant le plus avancé vers la base adverse (Team0 défend le bas de la carte,
+    y < 0 ; Team1 le haut). Les trois voies relient les deux bases du bas vers le haut : y mesure l'avancée le long
+    de la voie. Voies de boon : 1 (jaune, à gauche), 4 (bleue, au centre), 6 (verte, à droite). Les « trooper_boss »
+    sont les Guardians, immobiles : écartés."""
+    step = FRONT_STEP_S * demo.tick_rate
+    tr = demo.troopers.filter((pl.col("trooper_type") == "trooper") & (pl.col("health") > 0)
+                              & (pl.col("tick") % step == 0) & pl.col("team_num").is_in(list(DEMO_TEAMS)))
+    agg = tr.group_by("tick", "lane", "team_num").agg(pl.col("y").max().alias("ymax"), pl.col("y").min().alias("ymin"),
+                                                      pl.len().alias("n")).sort("tick", "lane", "team_num")
+    out = []
+    for tick, lane, team_num, ymax, ymin, n in agg.rows():
+        t = clock(tick)
+        if t is None:
+            continue
+        team = DEMO_TEAMS[team_num]
+        out.append([int(t), lane, team, round(ymax if team == 0 else ymin), n])
+    return out
+
+
 def rifts(demo: Demo, clock: Clock) -> list[dict]:
     out = []
     for r in demo.rift.iter_rows(named=True):
@@ -317,7 +341,7 @@ def extract(match_id: int, keep: bool = False) -> Path:
             "kills": kills(demo, clock),
             "hero_damage": hero_damage(demo, clock, team), "shots": shots(demo, clock),
             "ultimates": ultimates(demo, clock), "economy": economy(demo, clock),
-            "rifts": rifts(demo, clock), "urn": urn(demo, clock, team),
+            "fronts": lane_fronts(demo, clock), "rifts": rifts(demo, clock), "urn": urn(demo, clock, team),
             "mid_boss": mid_boss(demo, clock), "parries": parries(demo, clock),
         }
     finally:
