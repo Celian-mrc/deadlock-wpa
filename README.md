@@ -20,7 +20,7 @@ Probabilité de victoire en cours de partie et *Win Probability Added* (WPA) par
 - [x] Ce que vaut chaque objet du magasin (WPA des objets), par héros et par moment d'achat : [docs/etude-objets.md](docs/etude-objets.md)
 - [x] Revue d'une partie, y compris une partie du jour : page HTML interactive (`scripts/match_review.py`), avec une synthèse de coach, la macro (ligne de front des voies, présence sur la carte, objectifs neutres, ganks, économie), les combats (mise en place, engagement, focus, ultis, conversion), les morts, les sauvetages, les objectifs, la précision au tir et aux capacités
 - [x] Les notes de coach de la revue mesurent-elles quelque chose ? Seuils réglés sur 23 844 joueurs-parties, et sur 60 démos pour les notes qui en demandent une : [docs/etude-notes.md](docs/etude-notes.md)
-- [x] Ce qui fait gagner un combat : modèle appris sur 61 835 combats, qui remplace les explications écrites à la main dans la revue : [docs/etude-combats.md](docs/etude-combats.md)
+- [x] Ce qui fait gagner un combat : modèle appris sur 61 825 combats, seconde par seconde, qui remplace les explications écrites à la main dans la revue : [docs/etude-combats.md](docs/etude-combats.md)
 
 ## Lancer le pipeline
 
@@ -54,6 +54,7 @@ Les tests tournent sur un match fictif construit à la main (`tests/conftest.py`
 - la conversion des métadonnées d'une partie au format du data lake, pour la revue : rang moyen, rang absent, structures, Mid-Boss, objets, souls des assistances ;
 - les moments de la revue : combats (kills groupés dans le temps et l'espace, début lu dans les dégâts de la démo), multi-kills, kills qui suivent un ulti, morts isolées, rapprochement des kills de la démo et des métadonnées, Rifts, Urne et cristaux ;
 - le rapport de combat et la précision : ulti prêt ou en recharge, balles tirées estimées à partir du chargeur, mise en place, engagement, focus, ultis gardés, conversion, capacités touchées en combat (pièges et invocations écartés) ;
+- les modèles de la revue : combats seconde par seconde, symétrie entre équipes, parts des facteurs, moment de bascule, précision pendant un combat, Mid-Boss et structures ;
 - la macro et les notes de coach : présence minute par minute (jungle séparée selon la moitié de la carte, centre compté avec la voie bleue), voies à 10 minutes, contrôle des voies minute par minute, présence aux Rifts et au Mid-Boss, économie et comparaison au héros au même rang, participation aux combats, points forts et points à corriger avec leurs seuils ;
 - les nouvelles variables du modèle (souls de chaque héros au dernier instantané, objets possédés à la seconde près) et le WPA des objets : comparaison à situation égale, achats annulés écartés ;
 - le nommage des fichiers extraits, qui ne doit pas confondre deux partitions, et le choix des fichiers source qui couvrent une période.
@@ -301,7 +302,8 @@ Les valeurs par objet et par héros sont publiées dans [`docs/donnees/`](docs/d
 `scripts/match_review.py` produit la revue d'une partie : une page HTML autonome, en anglais, qui s'ouvre dans un navigateur sans connexion, sur ordinateur ou sur téléphone. En haut, la courbe de probabilité de victoire et la carte restent toujours visibles. Dessous, quatre onglets :
 
 - **Overview**, la vue d'équipe :
-  - **trois points à revoir** : ce qui a coûté le plus de probabilité de victoire à l'équipe (combat perdu, Mid-Boss laissé, structure perdue, morts isolées), avec les faits. Pour un combat, un modèle donne les chances de le gagner 10 secondes avant la première mort, et ce que pèse chaque facteur : joueurs sur place, vie, souls, ultis prêts. La page dit aussi qui était là à la première mort, et qui est arrivé après ;
+  - **trois points à revoir** : ce qui a coûté le plus de probabilité de victoire à l'équipe (combat perdu, Mid-Boss laissé, structure perdue, morts isolées), avec les faits. Pour un combat, un modèle donne les chances de le gagner seconde par seconde, le moment où elles basculent, et ce que pèse chaque facteur : joueurs, distance, vie, souls et objets, précision, héros, ultis prêts. Pour un Mid-Boss ou une structure, un autre dit ce qui se jouait juste avant ;
+  - **ce qui a marché** : les gains les plus grands compte tenu de chances au plus bas, comme un combat renversé ;
   - **les moments clés** : les combats et les objectifs qui ont le plus fait bouger la probabilité de victoire ;
   - l'histoire de la partie, ses trois phases, et le bilan des objectifs ;
 - **Fights** : tous les combats d'au moins 2 kills, le rapport de chacun, les deux équipes à cet instant et la chronologie ;
@@ -390,20 +392,35 @@ La page ne contient ni identifiant de compte ni nom de joueur : les joueurs y so
 
 ## Ce qui fait gagner un combat
 
-La probabilité de victoire dit combien un combat a coûté, pas pourquoi. `scripts/fight_study.py` apprend donc un second modèle, sur 61 835 combats d'au moins deux morts dans 3 967 parties classées. Dix secondes avant la première mort, il désigne le vainqueur dans 70 % des combats décidés, et dans 72 % sur 853 parties privées qu'il n'avait jamais vues. À partir d'une situation égale :
+La probabilité de victoire dit combien un combat a coûté, pas pourquoi. `scripts/fight_study.py` apprend donc un second modèle, sur 61 825 combats d'au moins deux morts dans 3 967 parties classées. Il donne les chances de gagner **à chaque seconde**, de 30 secondes avant la première mort à la fin du combat. La page en tire une courbe, et dit quand elle a basculé et qui est arrivé à ce moment-là.
+
+| Instant | Bon vainqueur, parties classées | Bon vainqueur, parties privées |
+|---|---|---|
+| 30 s avant la première mort | 64 % | 68 % |
+| 10 s avant | 71 % | 73 % |
+| À la première mort | 88 % | 88 % |
+
+Aucune de ces parties n'a servi à l'apprentissage. Dix secondes avant la première mort, à partir d'une situation égale :
 
 | Avantage | Chances de gagner le combat |
 |---|---|
+| Avance de 5 % en souls et en objets, à 20 minutes | +11 points |
 | Un joueur de plus sur place (moins de 1 500 unités) | +9 points |
-| Un joueur de plus à proximité (1 500 à 5 000 unités) | +6 points |
+| Un joueur de plus à proximité (1 500 à 5 000 unités) | +8 points |
+| Équipe plus proche du combat de 1 000 unités en moyenne | +5 points |
 | 10 points de vie moyenne de plus | +4 points |
-| Avance de 5 % du total des souls, à 20 minutes | +11 points |
-| Un ulti prêt de plus (63 démos, entre +1 et +6) | +4 points |
+| Un ulti prêt de plus (61 démos, entre +1 et +6) | +4 points |
+| 10 points de précision de plus que d'habitude, avant le combat | +3 points |
 
-Apprendre sur plus de parties n'apporterait rien : la qualité ne bouge plus au-delà de 1 000. Le modèle ne connaît ni les héros, ni les objets, ni le terrain, et il mesure des associations, pas des causes. La méthode, la calibration et les limites sont dans [docs/etude-combats.md](docs/etude-combats.md). Les poids sont dans `docs/donnees/modele-combat.json` : la page les applique sans appeler aucun service, et aucun texte n'est écrit pour une partie en particulier.
+Les héros comptent aussi, chacun par un poids moyen. La précision **pendant** le combat est affichée à côté, comparée à celle de chaque joueur dans ses autres combats ; elle n'entre pas dans les chances, car on vise aussi mieux quand le combat tourne bien.
+
+`scripts/objective_study.py` fait de même pour les objectifs : 30 secondes avant la mort du Mid-Boss, le modèle sait qui va le prendre dans 96 % des cas (91 % en parties privées), et il estime le risque qu'une structure attaquée tombe dans les 30 secondes.
+
+Ce sont des associations, pas des causes. Méthode, calibration et limites : [combats](docs/etude-combats.md), [objectifs](docs/etude-objectifs.md). Les poids sont dans `docs/donnees/` : la page les applique sans appeler aucun service, et aucun texte n'est écrit pour une partie en particulier.
 
 ```bash
-WPA_DATA_DIR=data/joueurs python scripts/fight_study.py    # 2 min
+WPA_DATA_DIR=data/joueurs python scripts/fight_study.py       # 4 min, 30 s une fois les parties lues
+WPA_DATA_DIR=data/joueurs python scripts/objective_study.py   # 5 s ensuite
 ```
 
 ## Les notes de coach mesurent-elles quelque chose ?

@@ -1,0 +1,27 @@
+{
+ "boss": {
+  "close": 0.649,
+  "near": 0.4555,
+  "alive": 1.4696,
+  "health": 3.4677,
+  "souls": 12.6705
+ },
+ "structure": {
+  "constant": -8.6868,
+  "attackers": 1.0336,
+  "defenders": -0.9755,
+  "attackers_near": 0.2176,
+  "defenders_near": -0.5118,
+  "alive": 0.1073,
+  "health_attackers": 1.4724,
+  "health_defenders": -0.6563,
+  "souls": -1.4844,
+  "pressure": 0.548,
+  "walker": 2.8334,
+  "base": 0.0,
+  "minute": 1.4912,
+  "minute_guardian": 2.1102,
+  "minute_walker": -0.6262,
+  "private": 0.4478
+ }
+}

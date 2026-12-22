@@ -44,6 +44,8 @@ FRONT_LANES = {1: "jaune", 4: "bleue", 6: "verte"}  # voies des joueurs (assigne
 FRONT_MAX_AGE_S = 10     # ligne de front de la vague relevée au plus 10 s avant la mort
 OVEREXTEND_GAP = 1500.0  # mort trop avancée : 1 500 unités ou plus devant sa vague, dans la moitié adverse de la carte
 LATE_S = 3               # héros arrivé après la première mort : au moins 3 s après
+AIM_MIN_SHOTS, AIM_MIN_REST, AIM_MIN_TEAM = 10, 60, 20  # balles : joueur dans le combat, dans les autres, équipe
+AIM_MAX_GAP = 0.3        # écart de précision au-delà duquel le comptage de la démo n'est pas crédible
 OBJECTIVE_SOON_S = 30    # objectif perdu « à cause » d'une mort : pris par l'adversaire dans les 30 s qui suivent
 SAVE_RISK = 0.25         # sauvetage : l'allié avait au moins 25 % de risque de mourir dans les 10 s
 RISK_NEAR, RISK_CLOSE, RISK_DROP_S, RISK_HORIZON_S = 2300.0, 1000.0, 3, 10  # mêmes définitions que saves_study.py
@@ -308,9 +310,9 @@ def group_kills(kills: list[dict]) -> list[list[int]]:
 
 
 def fights(kills: list[dict], team_of: dict[int, int], paths: dict, replay: Replay | None,
-           lanes: list[dict], souls: dict | None = None, weights: dict | None = None) -> list[dict]:
+           lanes: list[dict], rows: list[dict] | None = None, weights: dict | None = None) -> list[dict]:
     """Combats (voir group_kills). Un combat d'au moins deux kills devient un moment d'équipe ; un kill isolé reste
-    un kill. souls et weights : relevés de souls et poids du modèle de combat (fight_model.py)."""
+    un kill. rows et weights : joueurs tels que Valve les décrit et poids du modèle de combat (fight_model.py)."""
     groups = group_kills(kills)
     out = []
     for n, g in enumerate(groups):
@@ -353,14 +355,52 @@ def fights(kills: list[dict], team_of: dict[int, int], paths: dict, replay: Repl
         if replay:
             fight.update(fight_details(fight, present, team_of, replay))
         fight["model"], fight["joined"] = None, []
-        if weights and souls and len(g) >= 2:
-            fight["model"] = fight_model.describe(weights, paths, team_of, souls, ks[0], replay.ult_ready if replay else None)
+        if weights and rows and len(g) >= 2:
+            fight["model"] = fight_model.describe(weights, paths, rows, ks, replay.ult_ready if replay else None)
         if fight["model"]:
             fight["joined"] = joined(fight, present, team_of, paths, replay)
         out.append(fight)
         for i in g:
             kills[i]["fight"] = n + 1
+    if replay and weights:
+        rated = [f for f in out if f["model"]]
+        aims = fight_aim(replay, [(f["model"]["t"] - fight_model.BEFORE_S, f["end"]) for f in rated], team_of)
+        for f, aimed in zip(rated, aims):
+            f["model"]["shooting"] = aimed
     return out
+
+
+def fight_aim(replay: Replay, windows: list[tuple[int, int]], team_of: dict[int, int]) -> list[list | None]:
+    """Précision sur les héros pendant chaque combat : par équipe, [balles tirées, touchées, touchées attendues au taux
+    habituel de chaque joueur dans ses autres combats]. None si une équipe a trop peu tiré pour en juger."""
+    seen = {s: [(replay.shots_fired(s, a, b) or 0.0, replay.bullet_hits(s, a, b)) for a, b in windows] for s in team_of}
+    out = []
+    for i in range(len(windows)):
+        rows = [[0.0, 0, 0.0], [0.0, 0, 0.0]]
+        for s, team in team_of.items():
+            fired, hit = seen[s][i]
+            others = [v for j, v in enumerate(seen[s]) if j != i]
+            total = sum(f for f, _ in others)
+            if fired >= AIM_MIN_SHOTS and total >= AIM_MIN_REST:
+                rows[team][0] += fired
+                rows[team][1] += hit
+                rows[team][2] += fired * sum(h for _, h in others) / total
+        # Un écart énorme avec les habitudes vient du comptage de la démo (tourelles, fusils à pompe), pas du joueur.
+        fair = min(r[0] for r in rows) >= AIM_MIN_TEAM and max(abs(h - e) / f for f, h, e in rows) <= AIM_MAX_GAP
+        out.append([[round(f), h, round(e, 1)] for f, h, e in rows] if fair else None)
+    return out
+
+
+def aim_edge(rows: list[list]) -> float:
+    """Écart de précision Team0 - Team1 d'un combat, chaque équipe étant comparée à ses propres habitudes."""
+    gap = [(hit - expected) / fired for fired, hit, expected in rows]
+    return gap[0] - gap[1]
+
+
+def shot_totals(shot_stats: dict[int, list]) -> tuple[dict, dict]:
+    """Relevés de tirs de Valve, sous la forme qu'attend Replay : tirs cumulés, et total de balles sur héros."""
+    return ({s: [(t, h + m) for t, h, m, _, _ in rows] for s, rows in shot_stats.items()},
+            {s: rows[-1][3] for s, rows in shot_stats.items() if rows})
 
 
 def joined(fight: dict, present: set[int], team_of: dict[int, int], paths: dict, replay: Replay | None) -> list[list]:
@@ -687,25 +727,24 @@ def demo_objectives(demo: dict | None, hero_slot: dict[int, int]) -> dict:
 def build(players: list[dict], deaths: list[tuple], events: list[tuple], objective_rows: list[tuple],
           paths: dict, demo: dict | None, lanes: list[dict], shot_stats: dict | None = None,
           weapon_ids=frozenset(), offensive=frozenset(), bosses: list[tuple] = (), risk=None,
-          souls: dict | None = None, weights: dict | None = None) -> dict:
+          rows: list[dict] | None = None, weights: dict | None = None) -> dict:
     """Tous les moments de la partie, pour la page.
 
     players : {slot, team, hero_id}. events : (event_id, t, kind, d0, loser_slot, category, loser_team 0/1).
     paths : emplacement -> {x, y, hp} à la seconde, en unités du jeu. shot_stats : voir aim(). bosses : (instant,
     équipe qui tue le Mid-Boss). risk : modèle de risque de mort, pour les sauvetages (voir saves()).
+    rows, weights : voir fights().
     """
     team_of = {p["slot"]: p["team"] for p in players}
     hero_slot = {p["hero_id"]: p["slot"] for p in players}
     replay = None
     if demo is not None:
-        counts = {s: [(t, h + m) for t, h, m, _, _ in rows] for s, rows in (shot_stats or {}).items()}
-        hero_hits = {s: rows[-1][3] for s, rows in (shot_stats or {}).items() if rows}
-        replay = Replay(demo, hero_slot, team_of, weapon_ids, offensive, counts, hero_hits)
+        replay = Replay(demo, hero_slot, team_of, weapon_ids, offensive, *shot_totals(shot_stats or {}))
     kill_events = {(loser, t): (eid, d0) for eid, t, kind, d0, loser, _, _ in events if kind == "kill"}
     structure_events = {(t, cat, team): (eid, d0) for eid, t, kind, d0, _, cat, team in events if kind == "structure"}
     kills = match_kills(deaths, kill_events, demo, hero_slot, paths)
     death_context(kills, team_of, paths, replay)
-    fight_list = fights(kills, team_of, paths, replay, lanes, souls, weights)
+    fight_list = fights(kills, team_of, paths, replay, lanes, rows, weights)
     structures = objectives(objective_rows, structure_events)
     neutral = demo_objectives(demo, hero_slot)
     gains = ([(o["t"], o["category"], 1 - o["owner"]) for o in structures]

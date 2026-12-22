@@ -1,19 +1,20 @@
 """Étude : qu'est-ce qui fait gagner un combat ? Apprend le modèle de combat de la page de revue (fight_model.py).
 
 Un combat : au moins deux morts enchaînées (review_moments.group_kills). Son vainqueur est l'équipe qui perd le moins
-de héros, première mort comprise ; une égalité compte pour une demi-victoire de chaque côté. Le modèle est une
-régression logistique sans constante sur des écarts entre équipes : chaque poids se lit, et la page peut dire ce que
-pèse chaque facteur. Il apprend sur les 70 % de parties les plus anciennes, et il est jugé sur les 30 % suivantes.
+de héros ; une égalité compte pour une demi-victoire de chaque côté. Une régression logistique sans constante par
+instant, de 30 s avant la première mort à 20 s après : chaque poids se lit, et la page peut dire ce que pèse chaque
+facteur. Apprentissage sur les 70 % de parties les plus anciennes, jugement sur les 30 % suivantes.
 
-Le poids des ultis vient des parties dont la démo est déjà extraite (demo_events.py), en plus des autres facteurs.
+Le poids des ultis et la précision pendant le combat viennent des parties dont la démo est déjà extraite.
 
-    WPA_DATA_DIR=data/joueurs python scripts/fight_study.py                      # 2 min, 15 s ensuite
+    WPA_DATA_DIR=data/joueurs python scripts/fight_study.py                      # 4 min, 1 min ensuite
     WPA_DATA_DIR=data/joueurs python scripts/fight_study.py --controle DOSSIER   # + parties d'un autre dossier
 
 Sorties : docs/etude-combats.md et docs/donnees/modele-combat.json, sans identifiant de partie ni de joueur.
 """
 
 import argparse
+import csv
 import gzip
 import json
 import time
@@ -21,72 +22,34 @@ from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 import numpy as np
-import pandas as pd
 
 import fight_model as fm
+import moment_samples
 import review_moments as rm
-from lake import PROJECT_ROOT, data_dir, utf8_output
+from lake import PROJECT_ROOT, REFERENCE_DIR, data_dir, utf8_output
 from match_metadata import load_raw, metadata_dir
 from train_model import md_table
 
 REPORT_PATH = PROJECT_ROOT / "docs" / "etude-combats.md"
-TRAIN_SHARE, WORKERS, BOOTSTRAPS, SEED = 0.7, 8, 300, 20261222
-LABELS = {"close": "Un joueur de plus sur place (moins de 1 500 unités)",
-          "near": "Un joueur de plus à proximité (1 500 à 5 000 unités)",
-          "health": "10 points de vie moyenne de plus", "souls": "Avance de souls de 5 % du total des deux équipes, à 10 minutes",
-          "souls_20": "La même avance à 20 minutes", "ults": "Un ulti prêt de plus"}
+TRAIN_SHARE, WORKERS, BOOTSTRAPS, SEED = 0.7, 6, 200, 20261222
+HERO_RIDGE = 100.0  # pénalité des poids de héros, choisie sur les parties d'apprentissage
+STEPS = (("Joueurs sur place et à proximité", ("close", "near")), ("+ dispersion", ("spread",)), ("+ vie", ("health",)),
+         ("+ souls", ("souls", "souls_minute")), ("+ objets", ("invest", "invest_minute")), ("+ précision", ("aim",)), ("+ héros", ("hero",)))
+UNITS = (("Un joueur de plus sur place (moins de 1 500 unités)", {"close": 1}),
+         ("Un joueur de plus à proximité (1 500 à 5 000 unités)", {"near": 1}),
+         ("Équipe plus proche du combat de 1 000 unités en moyenne", {"spread": -1}),
+         ("10 points de vie moyenne de plus", {"health": 0.1}),
+         ("Avance de 5 % en souls et en objets, à 10 minutes", {"souls": .05, "invest": .05, "souls_minute": .025, "invest_minute": .025}),
+         ("La même avance à 20 minutes", {"souls": .05, "invest": .05, "souls_minute": .05, "invest_minute": .05}),
+         ("10 points de précision de plus que d'habitude, avant le combat", {"aim": 0.1}))
 
 
-def measure(path: str) -> list[dict]:
-    """Les combats d'une partie : variables avant et après la première mort, et issue."""
-    from match_review import world_paths  # import tardif : lourd, inutile pour l'analyse seule
-    mi = load_raw(Path(path))
-    paths = world_paths(mi, mi["duration_s"])
-    team_of = {p["player_slot"]: p.get("team") or 0 for p in mi["players"]}
-    hero = {p["player_slot"]: p["hero_id"] for p in mi["players"]}
-    souls = {p["player_slot"]: [(r["time_stamp_s"], r.get("net_worth") or 0) for r in p.get("stats") or []]
-             for p in mi["players"]}
-    deaths = sorted((d["game_time_s"], p["player_slot"], d.get("killer_player_slot"), d["death_duration_s"])
-                    for p in mi["players"] for d in p.get("death_details") or [])
-    demo = data_dir() / "reviews" / "demos" / f"{mi['match_id']}.json.gz"
-    replay = None
-    if demo.exists():
-        replay = rm.Replay(json.loads(gzip.decompress(demo.read_bytes())), {h: s for s, h in hero.items()}, team_of)
-    kills = rm.match_kills(deaths, {}, None, {}, paths)
-    rows = []
-    for group in rm.group_kills(kills):
-        first = kills[group[0]]
-        if len(group) < 2 or first["t"] >= mi["duration_s"]:
-            continue
-        lost = [sum(team_of[kills[i]["victim"]] == k for i in group) for k in (0, 1)]
-        killer = first["killer"]
-        args = (paths, team_of, souls, first["victim"], killer, first["t"])
-        before = fm.situation(*args, max(first["t"] - fm.BEFORE_S, 0))
-        after = fm.situation(*args, first["t"])
-        if before is None or after is None:
-            continue
-        row = {"match": mi["match_id"], "start": mi["start_time"], "t": first["t"],
-               "y": 1.0 if lost[1] > lost[0] else 0.0 if lost[1] < lost[0] else 0.5, "ults": np.nan}
-        row |= {f"b_{k}": before["x"][k] for k in fm.BEFORE} | {f"a_{k}": after["x"][k] for k in fm.AFTER}
-        if replay:
-            row["ults"] = sum((1 - 2 * k) * bool(replay.ult_ready(s, first["t"] - fm.BEFORE_S))
-                              for k in (0, 1) for s in before["close"][k] + before["near"][k])
-        rows.append(row)
-    return rows
-
-
-def measure_all(files: list[Path]) -> pd.DataFrame:
-    with ProcessPoolExecutor(WORKERS) as pool:
-        rows = [r for part in pool.map(measure, map(str, files), chunksize=20) for r in part]
-    return pd.DataFrame(rows).sort_values(["start", "match", "t"], ignore_index=True)
-
-
-def fit(X: np.ndarray, y: np.ndarray, offset=0.0) -> np.ndarray:
-    """Régression logistique sans constante (Newton), pour des issues de 0 à 1."""
-    w = np.zeros(X.shape[1])
+def fit(X: np.ndarray, y: np.ndarray, offset=0.0, ridge=1e-9) -> np.ndarray:
+    """Régression logistique sans constante (Newton), pour des issues de 0 à 1. ridge : pénalité de chaque poids."""
+    w, penalty = np.zeros(X.shape[1]), np.broadcast_to(ridge, X.shape[1])
     for _ in range(25):
         p = 1 / (1 + np.exp(-(offset + X @ w)))
-        step = np.linalg.solve((X * (p * (1 - p))[:, None]).T @ X + 1e-9 * np.eye(len(w)), X.T @ (y - p))
+        step = np.linalg.solve((X * (p * (1 - p))[:, None]).T @ X + np.diag(penalty), X.T @ (y - p) - penalty * w)
         w += step
         if abs(step).max() < 1e-9:
             break
@@ -111,44 +74,125 @@ def resample(match: np.ndarray, rng) -> np.ndarray:
     return np.concatenate([np.arange(starts[k], ends[k]) for k in rng.integers(0, len(starts), len(starts))])
 
 
-def analyse(df: pd.DataFrame, control: pd.DataFrame | None) -> dict:
+def oldest_first(data: dict, key: str) -> dict:
+    """Lignes du préfixe `key` dans l'ordre des parties."""
+    meta = data[f"{key}_meta"]
+    order = np.lexsort((np.arange(len(meta)), meta[:, 0], meta[:, 1]))
+    return {k: v[order] for k, v in data.items() if k.startswith(f"{key}_")}
+
+
+def training_rows(match: np.ndarray) -> np.ndarray:
+    ids = match[np.sort(np.unique(match, return_index=True)[1])]
+    return np.isin(match, ids[:int(len(ids) * TRAIN_SHARE)])
+
+
+def fight_features(d: dict, i: int, heroes: dict | None = None) -> dict:
+    m = d["f_meta"]
+    return fm.features(d["f_dist"][:, i], d["f_hp"][:, i], d["f_state"], m[:, 8:20], m[:, 2], d["f_dead"][:, i], heroes)
+
+
+def outcome(d: dict) -> np.ndarray:
+    lost = d["f_meta"][:, 4:6]
+    return 0.5 + 0.5 * np.sign(lost[:, 1] - lost[:, 0])
+
+
+def table(f: dict, names) -> np.ndarray:
+    return np.column_stack([f[k] for k in names])
+
+
+def hero_weights(d: dict, y: np.ndarray, train: np.ndarray, i: int) -> dict[int, float]:
+    """Force propre de chaque héros en combat, à situation égale (pénalisée : peu de combats, poids proche de 0)."""
+    f, heroes = fight_features(d, i), d["f_meta"][:, 8:20]
+    ids = sorted(set(heroes.ravel().tolist()))
+    H = np.column_stack([(f["_"]["weight"] * (heroes == h)).sum(1) for h in ids])
+    X = np.c_[table(f, fm.NAMES[:9]), H]
+    ridge = np.r_[np.full(9, 1e-9), HERO_RIDGE * H[train].var(0) + 1e-9]
+    return dict(zip(ids, fit(X[train], y[train], ridge=ridge)[9:]))
+
+
+def aim_rows(path: str) -> list[tuple]:
+    """Précision pendant chaque combat d'une partie à démo : (partie, première mort, écart entre les équipes)."""
+    import match_review as mr  # import tardif : lourd
+    mi = load_raw(Path(path))
+    demo = json.loads(gzip.decompress((data_dir() / "reviews" / "demos" / f"{mi['match_id']}.json.gz").read_bytes()))
+    team_of = {p["player_slot"]: p.get("team") or 0 for p in mi["players"]}
+    stats = mr.shot_stats(mi)
+    replay = rm.Replay(demo, {p["hero_id"]: p["player_slot"] for p in mi["players"]}, team_of,
+                       {i for i, x in mr.item_catalog().items() if x.get("type") == "weapon"}, (), *rm.shot_totals(stats))
+    deaths = sorted((d["game_time_s"], p["player_slot"], d.get("killer_player_slot"), d["death_duration_s"])
+                    for p in mi["players"] for d in p.get("death_details") or [])
+    kills = rm.match_kills(deaths, {}, None, {}, mr.world_paths(mi, mi["duration_s"]))
+    windows = [(kills[g[0]]["t"] - fm.BEFORE_S, kills[g[-1]]["t"]) for g in rm.group_kills(kills) if len(g) >= 2]
+    return [(mi["match_id"], a + fm.BEFORE_S, rm.aim_edge(r)) for (a, _), r in zip(windows, rm.fight_aim(replay, windows, team_of)) if r]
+
+
+def analyse(d: dict, control: dict | None) -> tuple[dict, dict]:
     rng = np.random.default_rng(SEED)
-    matches = df["match"].drop_duplicates().tolist()
-    train = df["match"].isin(matches[:int(len(matches) * TRAIN_SHARE)]).to_numpy()
-    y, m = df["y"].to_numpy(), df["match"].to_numpy()
-    res = {"n": len(df), "matches": len(matches), "train": int(train.sum()), "draws": float((y == 0.5).mean()),
-           "weights": {}, "quality": {}, "ci": {}, "steps": [], "control": {}}
-    for moment, names in (("before", fm.BEFORE), ("after", fm.AFTER)):
-        X = df[[f"{moment[0]}_{k}" for k in names]].to_numpy(float)
-        w = fit(X[train], y[train])
-        res["quality"][moment] = quality(predict(X[~train], w), y[~train])
-        res["weights"][moment] = dict(zip(names, map(float, w)))
-        boots = []
-        for _ in range(BOOTSTRAPS if moment == "before" else 0):
-            i = resample(m[train], rng)
-            boots.append(fit(X[train][i], y[train][i]))
-        if moment == "before":
-            res["boots"], p = np.array(boots), predict(X[~train], w)
-            fav, won = np.maximum(p, 1 - p), np.where(p > 0.5, y[~train], 1 - y[~train])
-            res["calibration"] = [(float(fav[k].mean()), float(won[k].mean()), int(k.sum()))
-                                  for lo, hi in ((.5, .55), (.55, .6), (.6, .7), (.7, .8), (.8, .9), (.9, 1.01))
-                                  if (k := (fav >= lo) & (fav < hi)).sum() >= 30]
-            for label, cols in (("Joueurs sur place et à proximité", 2), ("+ vie", 3), ("+ souls", 5)):
-                ws = fit(X[train][:, :cols], y[train])
-                res["steps"].append((label, *quality(predict(X[~train][:, :cols], ws), y[~train])))
+    y, m = outcome(d), d["f_meta"][:, 0]
+    train, b = training_rows(m), fm.OFFSETS.index(-fm.BEFORE_S)
+    heroes = hero_weights(d, y, train, b)
+    model = {"offsets": list(fm.OFFSETS), "weights": [], "heroes": {str(h): round(w, 4) for h, w in heroes.items()}}
+    res = {"n": len(y), "matches": len(np.unique(m)), "draws": float((y == 0.5).mean()), "curve": [], "steps": [],
+           "control_n": None if control is None else (len(control["f_meta"]), len(np.unique(control["f_meta"][:, 0])))}
+    ongoing = lambda data, o: np.ones(len(data["f_meta"]), bool) if o <= 0 else data["f_meta"][:, 3] > data["f_meta"][:, 2] + o
+    scores = {}
+    for i, o in enumerate(fm.OFFSETS):
+        names = fm.NAMES if o >= 0 else fm.NAMES[:-1]
+        X, ok = table(fight_features(d, i, heroes), names), ongoing(d, o)
+        w = fit(X[train & ok], y[train & ok])
+        model["weights"].append({k: round(float(v), 4) for k, v in zip(names, w)})
+        p, row = predict(X, w), [o, int(ok.sum())]
+        row += quality(p[~train & ok], y[~train & ok])
         if control is not None:
-            Xc = control[[f"{moment[0]}_{k}" for k in names]].to_numpy(float)
-            res["control"][moment] = (len(control), control["match"].nunique(), *quality(predict(Xc, w), control["y"].to_numpy()))
-    # Ultis : poids en plus des autres facteurs, sur les parties à démo.
-    d = df[df["ults"].notna()]
-    if len(d):
-        offset = d[[f"b_{k}" for k in fm.BEFORE]].to_numpy(float) @ np.array(list(res["weights"]["before"].values()))
-        U, yd, md = d[["ults"]].to_numpy(float), d["y"].to_numpy(), d["match"].to_numpy()
-        w = fit(U, yd, offset)
-        boots = [fit(U[i], yd[i], offset[i])[0] for i in (resample(md, rng) for _ in range(1000))]
-        res["ults"] = (float(w[0]), *map(float, np.percentile(boots, [2.5, 97.5])), len(d), d["match"].nunique())
-        res["weights"]["before"]["ults"] = float(w[0])
-    return res
+            okc = ongoing(control, o)
+            row += quality(predict(table(fight_features(control, i, heroes), names), w)[okc], outcome(control)[okc])
+        res["curve"].append(row)
+        scores[o] = X @ w
+        if i == b:
+            boots = [fit(X[train][j], y[train][j]) for j in (resample(m[train], rng) for _ in range(BOOTSTRAPS))]
+            for label, unit in UNITS:
+                v = np.array([unit.get(k, 0.0) for k in names])
+                res.setdefault("units", []).append((label, float(v @ w), *map(float, np.percentile(np.array(boots) @ v, [2.5, 97.5]))))
+            cols = []
+            for label, add in STEPS:
+                cols += [names.index(k) for k in add]
+                res["steps"].append((label, *quality(predict(X[~train][:, cols], fit(X[train][:, cols], y[train])), y[~train])))
+        if o in (-30, -10, 0):
+            fav, won = np.maximum(p, 1 - p)[~train], np.where(p > 0.5, y, 1 - y)[~train]
+            for lo, hi in ((.5, .6), (.6, .7), (.7, .8), (.8, .9), (.9, 1.01)):
+                k = (fav >= lo) & (fav < hi)
+                if k.sum() >= 50:
+                    res.setdefault("calibration", []).append((o, float(fav[k].mean()), float(won[k].mean()), int(k.sum())))
+    # Ultis : poids en plus des autres facteurs, sur les parties à démo. Un seul poids loin de la première mort, un
+    # seul autour et après : il y a trop peu de combats pour un poids par instant.
+    seen = (d["f_ult"] >= 0).all((1, 2))
+    if seen.any():
+        rows = {True: [], False: []}
+        for i, o in enumerate(fm.OFFSETS):
+            f, ok = fight_features(d, i)["_"], seen & ongoing(d, o)
+            ready = ((d["f_ult"][:, i] == 1) & (f["close"] | f["near"]))[ok]
+            rows[o >= -10].append((m[ok], (ready * fm.SIDE).sum(1).astype(float), y[ok], scores[o][ok]))
+        for near, part in rows.items():
+            mm, u, yy, off = (np.concatenate([r[k] for r in part]) for k in range(4))
+            s = np.argsort(mm, kind="stable")
+            mm, u, yy, off = mm[s], u[s, None], yy[s], off[s]
+            w = float(fit(u, yy, off)[0])
+            for o, weights in zip(fm.OFFSETS, model["weights"]):
+                if (o >= -10) == near:
+                    weights["ults"] = round(w, 4)
+            if near:
+                boots = [fit(u[j], yy[j], off[j])[0] for j in (resample(mm, rng) for _ in range(500))]
+                res["ults"] = (w, *map(float, np.percentile(boots, [2.5, 97.5])), int(seen.sum()), len(np.unique(m[seen])))
+    files = [metadata_dir() / f"{i}.meta.raw" for i in np.unique(m[seen])]
+    with ProcessPoolExecutor(WORKERS) as pool:
+        gaps = {(a, t): g for part in pool.map(aim_rows, map(str, files)) for a, t, g in part}
+    k = np.array([(a, t) in gaps for a, t in zip(m, d["f_meta"][:, 2])])
+    if k.any():
+        g = np.array([gaps[(a, t)] for a, t in zip(m[k], d["f_meta"][k, 2])])[:, None]
+        w = float(fit(g, y[k], scores[-10][k])[0])
+        boots = [fit(g[j], y[k][j], scores[-10][k][j])[0] for j in (resample(m[k], rng) for _ in range(500))]
+        res["shooting"] = (w, *map(float, np.percentile(boots, [2.5, 97.5])), int(k.sum()), len(np.unique(m[k])))
+    return res, model
 
 
 def points(w) -> float:
@@ -164,51 +208,59 @@ def big(n: int) -> str:
     return f"{n:,}".replace(",", " ")
 
 
-def write_report(res: dict) -> None:
-    names = list(fm.BEFORE)
-    unit = {"close": {"close": 1}, "near": {"near": 1}, "health": {"health": 0.1},
-            "souls": {"souls": 0.05, "souls_minute": 0.05 * 0.5}, "souls_20": {"souls": 0.05, "souls_minute": 0.05}}
-    rows = []
-    for key, x in unit.items():
-        v = np.array([x.get(k, 0.0) for k in names])
-        w = np.array([res["weights"]["before"][k] for k in names])
-        lo, hi = np.percentile(res["boots"] @ v, [2.5, 97.5])
-        rows.append([LABELS[key], f"+{fr(points(v @ w))}", f"{fr(points(lo))} à {fr(points(hi))}"])
+def write_report(res: dict, model: dict) -> None:
+    span = lambda w, lo, hi, k=1.0: [f"+{fr(points(k * w))}", f"{fr(points(k * lo))} à {fr(points(k * hi))}"]
+    rows = [[label, *span(w, lo, hi)] for label, w, lo, hi in res["units"]]
     if "ults" in res:
-        w, lo, hi, n, nm = res["ults"]
-        rows.append([LABELS["ults"], f"+{fr(points(w))}", f"{fr(points(lo))} à {fr(points(hi))}"])
-    (lb, ab), (la, aa) = res["quality"]["before"], res["quality"]["after"]
+        rows.append(["Un ulti prêt de plus", *span(*res["ults"][:3])])
+    curve = {r[0]: r for r in res["curve"]}
+    with (REFERENCE_DIR / "heroes.csv").open(encoding="utf-8", newline="") as f:
+        names = {r["hero_id"]: r["name"] for r in csv.DictReader(f)}
+    ranked = sorted(model["heroes"].items(), key=lambda x: -x[1])
+    mean = float(np.mean(list(model["heroes"].values())))
+    listed = lambda part: ", ".join(f"{names.get(h, h)} ({'+' if w > mean else ''}{fr(points(w - mean))})" for h, w in part)
+    when = lambda o: f"{-o} s avant" if o < 0 else "à la première mort" if o == 0 else f"{o} s après"
     out = ["# Ce qui fait gagner un combat", "",
            f"Étude de `scripts/fight_study.py` sur {big(res['n'])} combats d'au moins deux morts, dans {big(res['matches'])} parties "
            "classées. Le modèle apprend sur les 70 % de parties les plus anciennes et il est jugé sur les 30 % suivantes. "
            "Le vainqueur d'un combat est l'équipe qui perd le moins de héros ; "
            f"{fr(100 * res['draws'], 0)} % des combats finissent à égalité.", "",
-           "## Résultat", "",
-           f"Dix secondes avant la première mort, le modèle désigne le vainqueur dans {fr(100 * ab)} % des combats décidés "
-           f"(log loss {fr(lb, 4)}, contre 0,6931 au hasard). Juste après la première mort, c'est {fr(100 * aa)} % ({fr(la, 4)}) : "
-           "la première mort compte dans le score, et elle retire un joueur au combat.", "",
            "## Ce que vaut chaque avantage", "",
            "Chances de gagner le combat en plus, à partir d'une situation égale, dix secondes avant la première mort :", "",
            md_table(["Avantage", "Points", "Intervalle à 95 %"], rows), ""]
     if "ults" in res:
-        out += [f"Le poids des ultis vient de {n} combats dans {nm} parties dont la démo est lue ; il est plus incertain que les autres.", ""]
-    out += ["## Ce qu'apporte chaque facteur", "",
+        out += [f"Le poids des ultis vient de {res['ults'][3]} combats dans {res['ults'][4]} parties à démo : il est moins sûr que les autres.", ""]
+    out += [f"À situation égale, les héros qui gagnent le plus de combats sont {listed(ranked[:5])} ; ceux qui en gagnent le moins, "
+            f"{listed(ranked[-5:])}. L'écart est en points, par rapport au héros moyen.", "",
+            "## Ce qu'apporte chaque facteur", "",
+            "Dix secondes avant la première mort (log loss : plus bas est meilleur, 0,6931 au hasard).", "",
             md_table(["Facteurs", "Log loss", "Bon vainqueur"], [[a, fr(b, 4), f"{fr(100 * c)} %"] for a, b, c in res["steps"]]), "",
-            "## Le modèle dit-il vrai ?", "",
-            md_table(["Chances annoncées au favori", "Réalité", "Combats"],
-                     [[f"{fr(100 * a, 0)} %", f"{fr(100 * b, 0)} %", big(c)] for a, b, c in res["calibration"]]), "",
+            "## Les chances seconde par seconde", "",
+            "La page trace les chances pendant tout le combat. Le modèle a un jeu de poids par instant ; voici sa qualité à "
+            "chacun. Après la première mort, seuls les combats encore en cours comptent.", ""]
+    head = ["Instant", "Combats", "Log loss", "Bon vainqueur"] + (["Privées : log loss", "Privées : bon vainqueur"] if res["control_n"] else [])
+    out += [md_table(head, [[when(r[0]), big(r[1]), fr(r[2], 4), f"{fr(100 * r[3])} %"] +
+                            ([fr(r[4], 4), f"{fr(100 * r[5])} %"] if len(r) > 4 else []) for r in res["curve"]]), ""]
+    if res["control_n"]:
+        out += [f"Les parties privées ({big(res['control_n'][0])} combats, {big(res['control_n'][1])} parties entre habitués) n'ont pas servi à l'apprentissage.", ""]
+    out += ["## Le modèle dit-il vrai ?", "",
+            md_table(["Instant", "Chances annoncées au favori", "Réalité", "Combats"],
+                     [[when(o), f"{fr(100 * a, 0)} %", f"{fr(100 * b, 0)} %", big(c)] for o, a, b, c in res["calibration"]]), "",
             "Une égalité compte pour une demi-victoire.", ""]
-    if res["control"]:
-        nb, nm2, l1, a1 = res["control"]["before"]
-        _, _, l2, a2 = res["control"]["after"]
-        out += [f"Sur {big(nb)} combats de {big(nm2)} parties privées entre habitués, jamais vues : {fr(100 * a1)} % avant la première "
-                f"mort (log loss {fr(l1, 4)}) et {fr(100 * a2)} % juste après ({fr(l2, 4)}).", ""]
+    if "shooting" in res:
+        w, lo, hi, n, nm = res["shooting"]
+        out += ["## La précision pendant le combat", "",
+                f"Sur {n} combats dans {nm} parties à démo : quand une équipe touche 10 points de plus que d'habitude, comparée à l'autre, "
+                f"ses chances montent de {fr(points(0.1 * w))} points par rapport à la situation de départ ({fr(points(0.1 * lo))} à {fr(points(0.1 * hi))}). "
+                "Ce n'est pas forcément une cause : on vise aussi mieux quand le combat tourne bien.", ""]
     out += ["## Limites", "",
             "- Ce sont des associations. Une équipe plus nombreuse sur place a pu s'y rendre parce que le combat s'annonçait bien.",
+            "- Les instants sont comptés autour de la première mort, connue après coup : la courbe explique un combat passé, elle ne le prédit pas en direct.",
             "- Seuls les combats avec au moins deux morts sont étudiés : un combat évité ou sans mort n'est pas vu.",
-            "- Les souls datent du dernier relevé de Valve, jusqu'à 5 minutes avant. Les positions sont justes à quelques secondes près.",
-            "- Le modèle ignore les héros, les objets, les capacités de base prêtes et le terrain.", ""]
-    REPORT_PATH.write_text("\n".join(out), encoding="utf-8")
+            "- Souls et précision datent du dernier relevé de Valve avant le combat, jusqu'à 5 minutes avant ; les achats sont datés à la seconde. "
+            "Les positions sont justes à quelques secondes près.",
+            "- Un héros a un poids moyen : le modèle ignore les combinaisons de héros, les effets propres aux objets et le terrain.", ""]
+    REPORT_PATH.write_text("\n".join(out), encoding="utf-8", newline="\n")
 
 
 def main() -> None:
@@ -218,19 +270,11 @@ def main() -> None:
     parser.add_argument("--controle", type=Path, help="dossier de métadonnées sur lequel juger aussi le modèle")
     args = parser.parse_args()
     start = time.monotonic()
-
-    def cached(folder: Path, name: str) -> pd.DataFrame:
-        cache = data_dir() / "combats" / f"{name}.parquet"
-        if not cache.exists() or args.recalculer:
-            cache.parent.mkdir(parents=True, exist_ok=True)
-            measure_all(sorted(folder.glob("*.meta.raw"))).to_parquet(cache, index=False)
-        return pd.read_parquet(cache)
-
-    df = cached(metadata_dir(), "classees")
-    res = analyse(df, cached(args.controle, "controle") if args.controle else None)
-    fm.WEIGHTS_PATH.write_text(json.dumps({k: {n: round(v, 4) for n, v in w.items()} for k, w in res["weights"].items()},
-                                          indent=1) + "\n", encoding="utf-8")
-    write_report(res)
+    data = oldest_first(moment_samples.cached(metadata_dir(), "classees", args.recalculer), "f")
+    control = oldest_first(moment_samples.cached(args.controle, "controle", args.recalculer), "f") if args.controle else None
+    res, model = analyse(data, control)
+    fm.WEIGHTS_PATH.write_text(json.dumps(model, indent=1) + "\n", encoding="utf-8", newline="\n")
+    write_report(res, model)
     print(f"Rapport : {REPORT_PATH.relative_to(PROJECT_ROOT)} ({time.monotonic() - start:.0f} s)")
 
 
