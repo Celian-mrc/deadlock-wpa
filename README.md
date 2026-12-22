@@ -388,6 +388,16 @@ La mise en forme suit le skill [unslop](https://github.com/heydamir/unslop) de D
 
 La page ne contient ni identifiant de compte ni nom de joueur : les joueurs y sont désignés par leur héros. `--compte` sélectionne un joueur par son identifiant sans l'écrire dans la page. Les revues restent dans `data/reviews/`, hors du dépôt. Le modèle a appris sur les parties classées du 5 novembre au 2 décembre : pour une partie récente, il ignore les patchs suivants, et le script prévient si la partie n'est pas une partie classée en mode Normal.
 
+## Rapport d'équipe
+
+Une revue raconte une partie ; un coach cherche ce qui se répète. `scripts/team_report.py` passe plusieurs matchs d'une même équipe dans les mêmes calculs, sans démo, et en tire une page : ce qui sort du lot, les moments les plus coûteux, 18 mesures, les joueurs (désignés par leurs héros) et la liste des matchs.
+
+Chaque mesure est comparée à celle d'autres équipes **à résultat égal**, sur 853 parties privées : une équipe qui gagne souvent a sinon de bons chiffres partout. Une habitude n'est annoncée que si des matchs tirés au hasard donneraient un tel écart moins d'une fois sur cent. Beaucoup de rapports n'en montreront donc qu'une ou deux, ou aucune. Si tous les matchs opposent les mêmes équipes, l'écart peut aussi venir de l'adversaire : la page le dit.
+
+```bash
+python scripts/team_report.py MATCH1 MATCH2 ... --compte ID --noms Equipe Adversaire
+```
+
 ## Ce qui fait gagner un combat
 
 La probabilité de victoire dit combien un combat a coûté, pas pourquoi. `scripts/fight_study.py` apprend donc un second modèle, sur 61 835 combats d'au moins deux morts dans 3 967 parties classées. Dix secondes avant la première mort, il désigne le vainqueur dans 70 % des combats décidés, et dans 72 % sur 853 parties privées qu'il n'avait jamais vues. À partir d'une situation égale :

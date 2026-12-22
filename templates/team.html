@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Team report · Deadlock WPA</title>
+<style>
+/* Same tokens as review.html. Blue is better than other teams, red is worse. */
+:root {
+  color-scheme: light;
+  --page: #fafafa; --card: #ffffff; --raised: #f4f4f5; --line: rgba(23, 23, 23, 0.08); --grid: rgba(23, 23, 23, 0.07); --axis: rgba(23, 23, 23, 0.22);
+  --ink: #171717; --ink-2: #525252; --ink-3: #737373; --icon-bg: #2a2a2b;
+  --accent: #b7791f;
+  --ally: #257de0; --enemy: #ec4647; --ally-ink: #1d68bd; --enemy-ink: #c8363a;
+  --ally-wash: rgba(37, 125, 224, 0.09); --enemy-wash: rgba(236, 70, 71, 0.09); --fight: rgba(23, 23, 23, 0.045);
+  --weapon: #f47230; --vitality: #008a17; --spirit: #6a4ce2;
+  --mono: "Geist Mono", "JetBrains Mono", "IBM Plex Mono", "Cascadia Mono", ui-monospace, "SF Mono", Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme="light"])) {
+    color-scheme: dark;
+    --page: #141415; --card: #19191b; --raised: #232325; --line: rgba(237, 237, 237, 0.08); --grid: rgba(237, 237, 237, 0.07); --axis: rgba(237, 237, 237, 0.22);
+    --ink: #ededed; --ink-2: #a1a1a6; --ink-3: #85858b; --icon-bg: #2c2c2e;
+    --accent: #e3a73a;
+    --ally: #338ced; --enemy: #eb6263; --ally-ink: #6aa9f0; --enemy-ink: #f08687;
+    --ally-wash: rgba(51, 140, 237, 0.13); --enemy-wash: rgba(235, 98, 99, 0.13); --fight: rgba(237, 237, 237, 0.045);
+    --weapon: #e76624; --vitality: #0aac23; --spirit: #9887ef;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --page: #141415; --card: #19191b; --raised: #232325; --line: rgba(237, 237, 237, 0.08); --grid: rgba(237, 237, 237, 0.07); --axis: rgba(237, 237, 237, 0.22);
+  --ink: #ededed; --ink-2: #a1a1a6; --ink-3: #85858b; --icon-bg: #2c2c2e;
+  --accent: #e3a73a;
+  --ally: #338ced; --enemy: #eb6263; --ally-ink: #6aa9f0; --enemy-ink: #f08687;
+  --ally-wash: rgba(51, 140, 237, 0.13); --enemy-wash: rgba(235, 98, 99, 0.13); --fight: rgba(237, 237, 237, 0.045);
+  --weapon: #e76624; --vitality: #0aac23; --spirit: #9887ef;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--page); color: var(--ink); font: 400 14px/20px system-ui, -apple-system, "Segoe UI", sans-serif; }
+main { max-width: 1120px; margin: 0 auto; padding: 32px; display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
+h1 { font-size: 28px; line-height: 32px; margin: 0; font-weight: 500; }
+h2 { font-size: 15px; line-height: 20px; margin: 0; font-weight: 500; }
+h3 { font-size: 16px; line-height: 24px; margin: 0; font-weight: 500; }
+p { margin: 0; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 20px; }
+.head { display: flex; justify-content: space-between; align-items: baseline; gap: 4px 16px; flex-wrap: wrap; margin-bottom: 16px; }
+.head .muted, .note { font-size: 13px; }
+.muted { color: var(--ink-3); } .good { color: var(--ally-ink); } .bad { color: var(--enemy-ink); }
+.num { font-family: var(--mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.habits { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 24px; }
+.habit { display: grid; gap: 8px; align-content: start; }
+.habit p { color: var(--ink-2); }
+.tag { font-size: 13px; }
+.chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.chip { font: 12px/20px var(--mono); background: var(--raised); border-radius: 4px; padding: 0 6px; color: var(--ink-2); }
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: 13px; }
+th { font-weight: 400; color: var(--ink-3); text-align: left; padding: 6px 12px 6px 0; white-space: nowrap; }
+td { border-top: 1px solid var(--line); padding: 8px 12px 8px 0; vertical-align: middle; }
+th.r, td.r { text-align: right; } th:last-child, td:last-child { padding-right: 0; }
+tr.group td { color: var(--ink-3); padding-top: 20px; border-top: 0; }
+.gauge { width: 200px; height: 20px; display: block; }
+.method p { color: var(--ink-2); max-width: 76ch; } .method { display: grid; gap: 12px; }
+@media (max-width: 640px) { main { padding: 16px; } .card { padding: 16px; } .habits { grid-template-columns: minmax(0, 1fr); } .gauge { width: 90px; } td.wide { min-width: 230px; } td.mid { min-width: 150px; } }
+</style>
+</head>
+<body>
+<main>
+  <header><h1 id="title"></h1><p class="muted" id="subtitle"></p></header>
+  <section class="card"><div class="head"><h2>What stands out</h2><span class="muted" id="habits-note"></span></div><div class="habits" id="habits"></div></section>
+  <section class="card"><div class="head"><h2>Costliest moments</h2><span class="muted">Win probability lost, all matches together</span></div><div class="scroll"><table id="costly"></table></div></section>
+  <section class="card"><div class="head"><h2>Every measure</h2><span class="muted">Right of the line is better than other teams; the grey band is what chance alone gives</span></div><div class="scroll"><table id="measures"></table></div></section>
+  <section class="card"><div class="head"><h2>Players</h2><span class="muted">Identified by the heroes they played</span></div><div class="scroll"><table id="players"></table></div></section>
+  <section class="card"><div class="head"><h2>Matches</h2><span class="muted" id="matches-note"></span></div><div class="scroll"><table id="matches"></table></div></section>
+  <section class="card method"><h2>How to read this</h2><div id="method" class="method"></div></section>
+</main>
+<script>
+(() => {
+  "use strict";
+  const D = /*__TEAM_DATA__*/null;
+  const $ = (id) => document.getElementById(id), us = D.names[0];
+  const el = (tag, attrs = {}, kids = []) => {
+    const n = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs)) k === "text" ? (n.textContent = v) : n.setAttribute(k, v);
+    n.append(...kids.filter(Boolean)); return n;
+  };
+  const clock = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
+  const signed = (v, d) => (v < 0 ? "\u2212" : "+") + Math.abs(v).toFixed(d);
+  const pct = (v) => `${(100 * v).toFixed(0)}%`, pts = (v) => `${signed(100 * v, 1)} pts`, per = (v) => v.toFixed(2);
+  const day = (s) => new Date(s + "T00:00:00Z").toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
+  const LANES = { jaune: "yellow", bleue: "blue", verte: "green" }, TIERS = { tier1: "Guardian", tier2: "Walker", barracks: "Base Guardian", shield_gen: "Shrine", titan: "Patron (phase 1)" };
+  D.matches.forEach((m, i) => { m.n = i + 1; });
+
+  // Moments of every match, each with its match, time and win probability change.
+  const fights = D.matches.flatMap((m) => m.fights.map((f) => ({ ...f, m }))), alone = D.matches.flatMap((m) => m.alone.map(([t, who, d0]) => ({ m, t, who, d0 })));
+  const structures = D.matches.flatMap((m) => m.structures.map(([t, c, lane, d0, dead]) => ({ m, t, c, lane, d0, dead })));
+  const bosses = D.matches.flatMap((m) => m.bosses.map(([t, ours]) => ({ m, t, ours, d0: 0 })));
+  const phase = (lo, hi) => (good) => fights.filter((f) => f.t >= lo && f.t < hi && (good ? f.won === 1 && f.odds < 0.5 : f.won === 0 && f.odds >= 0.5));
+
+  // Each measure: label, format, whether more is better, sentences for a clear gap, and the moments that show it.
+  const lost = (f) => f.won === 0;
+  const MEASURES = {
+    odds: { g: "Fights", label: "Odds 10 s before the first death", f: pct, up: 1, good: "Picks good fights", bad: "Picks hard fights", say: "Average odds of winning, 10 seconds before the first death.", ex: (g) => fights.filter((f) => (g ? f.odds >= 0.6 && f.won === 1 : f.odds < 0.4 && lost(f))) },
+    execution: { g: "Fights", label: "Fights won beyond the odds", f: pts, up: 1, good: "Wins more fights than the odds say", bad: "Wins fewer fights than the odds say", say: "Fights won, minus what the model expected from the situation before the first death.", ex: phase(0, 1e9) },
+    execution_early: { g: "Fights", label: "\u2026 before 10:00", f: pts, up: 1, good: "Strong in early fights", bad: "Weak in early fights", say: "Fights won beyond the odds, before 10:00.", ex: phase(0, 600) },
+    execution_mid: { g: "Fights", label: "\u2026 from 10:00 to 20:00", f: pts, up: 1, good: "Strong in mid-game fights", bad: "Weak in mid-game fights", say: "Fights won beyond the odds, from 10:00 to 20:00.", ex: phase(600, 1200) },
+    execution_late: { g: "Fights", label: "\u2026 after 20:00", f: pts, up: 1, good: "Strong in late fights", bad: "Weak in late fights", say: "Fights won beyond the odds, after 20:00.", ex: phase(1200, 1e9) },
+    players: { g: "Fights", label: "Odds from players around", f: pts, up: 1, good: "Brings more players to fights", bad: "Brings fewer players to fights", say: "What the number of players around adds to the odds.", ex: (g) => fights.filter((f) => (g ? f.there[0] > f.there[1] && f.won === 1 : f.there[0] < f.there[1] && lost(f))) },
+    outnumbered: { g: "Fights", label: "Outnumbered at the first death", f: pct, up: -1, good: "Rarely outnumbered", bad: "Often outnumbered", say: "Fights where fewer of our players than theirs were on the spot at the first death.", ex: (g) => (g ? [] : fights.filter((f) => f.there[0] < f.there[1] && lost(f))) },
+    late: { g: "Fights", label: "Late arrivals per fight", f: per, up: 0, good: "", bad: "", say: "Players who reached the fight at least 3 seconds after the first death.", ex: () => fights.filter((f) => f.late.length && lost(f)) },
+    first_death: { g: "Fights", label: "Loses the first player", f: pct, up: -1, good: "Gets the first kill", bad: "Loses the first player", say: "Fights where the first death was on our side.", ex: (g) => (g ? [] : fights.filter((f) => f.first && lost(f))) },
+    health: { g: "Fights", label: "Odds from health", f: pts, up: 1, good: "Fights with more health", bad: "Fights with less health", say: "What average health adds to the odds.", ex: () => [] },
+    souls: { g: "Fights", label: "Odds from souls", f: pts, up: 1, good: "Fights with a souls lead", bad: "Fights behind in souls", say: "What the souls lead adds to the odds.", ex: () => [] },
+    alone: { g: "Map", label: "Deaths alone, per 10 minutes", f: per, up: -1, good: "Rarely caught alone", bad: "Often caught alone", say: "Deaths outside fights with no ally within 3,000 units, per 10 minutes.", ex: (g) => (g ? [] : alone) },
+    undefended: { g: "Map", label: "Structures lost with nobody dead", f: pct, up: 0, good: "", bad: "", say: "Among structures lost outside a lost fight, those where none of our players had died in the 30 seconds before.", ex: () => structures.filter((s) => !s.dead) },
+    midboss: { g: "Map", label: "Mid-Boss taken", f: pct, up: 1, good: "Controls Mid-Boss", bad: "Gives up Mid-Boss", say: "Share of Mid-Boss kills that were ours.", ex: (g) => bosses.filter((b) => !!b.ours === g) },
+    lead10: { g: "Map", label: "Souls lead at 10:00", f: (v) => `${signed(100 * v, 1)}%`, up: 1, good: "Ahead after lanes", bad: "Behind after lanes", say: "Souls lead at 10:00, as a share of both teams' souls.", ex: () => [] },
+    cost_fights: { g: "Win probability lost per match", label: "In lost fights", f: pts, up: 1, good: "Loses little in fights", bad: "Loses a lot in fights", say: "Win probability lost per match in lost fights.", ex: (g) => (g ? [] : fights.filter(lost)) },
+    cost_alone: { g: "Win probability lost per match", label: "In deaths alone", f: pts, up: 1, good: "Deaths alone cost little", bad: "Deaths alone cost a lot", say: "Win probability lost per match in deaths alone, outside fights.", ex: (g) => (g ? [] : alone) },
+    cost_structures: { g: "Win probability lost per match", label: "In structures lost outside fights", f: pts, up: 1, good: "Gives up few structures", bad: "Structures lost outside fights cost a lot", say: "Win probability lost per match in structures, apart from those lost right after a lost fight.", ex: (g) => (g ? [] : structures) } };
+
+  const wins = D.matches.filter((m) => m.won).length, losses = D.matches.length - wins;
+  $("title").textContent = `${us}: team report`;
+  $("subtitle").textContent = `${D.matches.length} matches against ${D.names[1]}, ${day(D.matches[0].date)} to ${day(D.matches.at(-1).date)} \u00b7 ${wins} won, ${losses} lost`;
+
+  const clear = Object.entries(D.measures).filter(([k, m]) => m.clear && MEASURES[k].up && !k.startsWith("cost_")).map(([k, m]) => ({ k, ...m, ...MEASURES[k], isGood: m.z * MEASURES[k].up > 0 })).sort((a, b) => Math.abs(b.z) - Math.abs(a.z));
+  $("habits-note").textContent = `Compared with other teams that won and lost as often`;
+  if (!clear.length) $("habits").append(el("p", { class: "muted", text: "No measure is far enough from other teams to rule out chance." }));
+  for (const h of clear) {
+    const ex = h.ex(h.isGood).sort((a, b) => (h.isGood ? b.d0 - a.d0 : a.d0 - b.d0)).slice(0, 4);
+    $("habits").append(el("div", { class: "habit" }, [
+      el("span", { class: `tag ${h.isGood ? "good" : "bad"}`, text: h.isGood ? "Better than other teams" : "Worse than other teams" }), el("h3", { text: h.isGood ? h.good : h.bad }),
+      el("p", {}, [el("span", { class: "num", text: h.f(h.value) }), document.createTextNode(" against "), el("span", { class: "num", text: h.f(h.ref) }), document.createTextNode(` for other teams. ${h.say}`)]),
+      ex.length ? el("div", { class: "chips" }, ex.map((e) => el("span", { class: "chip", text: `Match ${e.m.n} \u00b7 ${clock(e.t)}` }))) : null]));
+  }
+
+  const row = (cells, tag = "td") => el("tr", {}, cells.map(([text, cls = ""]) => (text instanceof Node ? el(tag, { class: cls }, [text]) : el(tag, { class: cls, text }))));
+  const tierText = (s) => `${TIERS[s.c] || "Structure"} lost${s.lane ? `, ${LANES[s.lane] || s.lane} lane` : ""}`;
+  const costly = [
+    ...fights.filter(lost).map((f) => ({ ...f, what: `Fight lost ${f.deaths[1]}\u2013${f.deaths[0]}`, why: `${pct(f.odds)} odds before it, ${f.there[0]} against ${f.there[1]} at the first death${f.late.length ? `, then ${f.late.map(([h, d]) => `${h} +${d} s`).join(", ")}` : ""}` })),
+    ...alone.map((a) => ({ ...a, what: `${a.who} died alone`, why: "No ally within 3,000 units" })),
+    ...structures.map((s) => ({ ...s, what: tierText(s), why: s.dead ? "A player had just died" : "Nobody had died in the 30 seconds before" }))].sort((a, b) => a.d0 - b.d0).slice(0, 10);
+  $("costly").append(row([["Match"], ["Time"], ["What happened"], ["Situation"], ["Cost", "r"]], "th"), ...costly.map((c) => row([[String(c.m.n), "num"], [clock(c.t), "num"], [c.what, "mid"], [c.why, "muted wide"], [pts(c.d0), "num r bad"]])));
+
+  // Gauge: the gap in units of chance (z), turned so that right is always better.
+  function gauge(m, up) {
+    const NS = "http://www.w3.org/2000/svg", s = document.createElementNS(NS, "svg"), z = Math.max(-6, Math.min(6, m.z * (up || 1))), x = (v) => 100 + v * 15;
+    s.setAttribute("viewBox", "0 0 200 20"); s.setAttribute("class", "gauge"); s.setAttribute("role", "img");
+    s.setAttribute("aria-label", !up ? "Neither better nor worse" : m.clear ? (z > 0 ? "Clearly better" : "Clearly worse") : "Within chance");
+    const add = (t, a) => { const n = document.createElementNS(NS, t); for (const k in a) n.setAttribute(k, a[k]); s.append(n); };
+    add("rect", { x: x(-D.clear_z), y: 4, width: 2 * D.clear_z * 15, height: 12, rx: 3, fill: "var(--raised)" });
+    add("line", { x1: 100, x2: 100, y1: 2, y2: 18, stroke: "var(--axis)" });
+    add("circle", { cx: x(z), cy: 10, r: 5, fill: !up || !m.clear ? "var(--ink-3)" : z > 0 ? "var(--ally)" : "var(--enemy)" });
+    return s;
+  }
+  let group = null;
+  $("measures").append(row([["Measure"], [us, "r"], ["Other teams", "r"], ["Gap"]], "th"));
+  for (const [k, d] of Object.entries(MEASURES)) {
+    const m = D.measures[k]; if (!m) continue;
+    if (d.g !== group) { group = d.g; $("measures").append(el("tr", { class: "group" }, [el("td", { colspan: 4, text: group })])); }
+    const tr = row([[d.label, "mid"], [d.f(m.value), "num r"], [d.f(m.ref), "num r muted"], [d.up ? gauge(m, d.up) : "Not judged", d.up ? "" : "muted"]]); tr.title = d.say; $("measures").append(tr);
+  }
+
+  $("players").append(row([["Heroes"], ["Matches", "r"], ["Impact per match", "r"], ["Deaths", "r"], ["Alone", "r"], ["First to die", "r"], ["Late arrivals", "r"]], "th"),
+    ...D.players.map((p) => row([[p.heroes.slice(0, 4).map(([h, n]) => `${h} ${n}`).join(", ") + (p.heroes.length > 4 ? `, ${p.heroes.length - 4} more` : ""), "wide"], [String(p.matches), "num r"], [pts(p.wpa), "num r"], [p.deaths.toFixed(1), "num r"], [p.alone.toFixed(1), "num r"], [pct(p.first), "num r"], [String(p.late), "num r"]])));
+  $("matches-note").textContent = "Fights: won, against the number the model expected";
+  $("matches").append(row([["#"], ["Date"], ["Result"], ["Length", "r"], ["Fights", "r"], [us], ["Match ID", "r"]], "th"), ...D.matches.map((m) => {
+    const sum = (k) => m.fights.reduce((a, f) => a + f[k], 0);
+    return row([[String(m.n), "num"], [day(m.date), "num"], [m.won ? "Won" : "Lost", m.won ? "good" : "bad"], [clock(m.duration), "num r"], [m.fights.length ? `${sum("won").toFixed(1)} vs ${sum("odds").toFixed(1)}` : "\u2013", "num r"], [m.heroes.join(", "), "muted wide"], [String(m.id), "num r"]]); }));
+
+  for (const t of [
+    `Other teams: both sides of ${D.reference_matches} private matches between regular players, tournaments and practice together. Each win is compared with their wins, each loss with their losses. Without that, a team that wins a lot would look good at everything.`,
+    `A measure stands out when matches drawn at random from other teams would give a gap this large less than once in 100. ${Object.values(MEASURES).filter((m) => m.up).length} measures are tested, so an occasional false alarm remains possible.`,
+    D.same_opponent ? `All these matches are against ${D.names[1]}. A gap can come from that opponent as much as from ${us}.` : null,
+    "Win probability and fight odds come from two models learned on ranked matches, not on pro play. The rest is counted with fixed rules, the same for every team. A fight has at least two deaths; the odds are read 10 seconds before the first one, without ultimates, which need the replay files, so a match review made with the replay can show slightly different odds and arrival times. A drawn fight counts for half.",
+    "First to die: share of the team's first deaths in fights. Impact: win probability added per match by kills, assists and objectives. These numbers describe what happened, not why, and no text here is written for this team in particular."].filter(Boolean)) $("method").append(el("p", { text: t }));
+})();
+</script>
+</body>
+</html>
