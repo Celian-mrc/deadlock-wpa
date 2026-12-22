@@ -312,24 +312,33 @@ def compute_probabilities(con, model: dict, chunk: int = 4000) -> pd.DataFrame:
         wp = (iso.predict(raw) + 1 - iso.predict(1 - raw)) / 2
         out.append(pd.DataFrame({"match_id": states["match_id"].to_numpy(), "t": states["t"].to_numpy(), "wp": wp}))
     wp = pd.concat(out, ignore_index=True)
-    return soften_start(wp) if model.get("soften_start") else wp
+    return private_start(wp, model.get("rank_gap")) if model.get("private_match") else wp
 
 
-START_KEPT = 0.5  # part de l'avis de départ gardée pour une partie sans rang (scripts/match_review.py)
+# Parties privées (scripts/match_review.py), réglé sur 853 parties de décembre 2026
+START_KEPT = 0.5  # part gardée de l'avis de départ du modèle
+RANK_WEIGHT, RANK_FADE = 1.5, 0.04  # effet d'un rang d'écart entre les équipes (en logit), et sa baisse par minute
 
 
-def soften_start(wp: pd.DataFrame, kept: float = START_KEPT) -> pd.DataFrame:
-    """Réduit l'avis du modèle sur le draft (en logit), et décale toute la courbe d'autant.
+def private_start(wp: pd.DataFrame, rank_gap: float | None = None, kept: float = START_KEPT) -> pd.DataFrame:
+    """Corrige la courbe d'une partie privée : avis de départ réduit, et écart de rang des équipes s'il est connu.
 
-    Sert aux parties sans rang. Sur 853 parties privées entre habitués (décembre 2026), cet avis prédit le vainqueur,
-    mais deux fois moins fort qu'annoncé : pente de calibration 0,54 (intervalle à 95 % : 0,29 à 0,80)."""
+    Le draft. Sur 853 parties privées entre habitués (décembre 2026), cet avis prédit le vainqueur,
+    mais deux fois moins fort qu'annoncé : pente de calibration 0,54 (intervalle à 95 % : 0,29 à 0,80).
+
+    Le rang. `rank_gap` est le rang moyen de Team0 moins celui de Team1, en rangs entiers, plafonné à un rang : au-delà,
+    l'avantage est surestimé. Son effet baisse avec le temps, à mesure que l'état de la partie le reflète."""
     eps = 1e-6
     p = wp["wp"].clip(eps, 1 - eps)
     logit = np.log(p / (1 - p))
     start = wp["match_id"].map(logit[wp["t"] == 0].groupby(wp["match_id"]).first())
     if start.isna().any():
-        raise SystemExit("Départ réduit impossible : un match n'a pas d'état à t = 0.")
-    out = 1 / (1 + np.exp((1 - kept) * start - logit))
+        raise SystemExit("Départ de partie privée impossible : un match n'a pas d'état à t = 0.")
+    logit = logit - (1 - kept) * start
+    if rank_gap is not None:
+        weight = (RANK_WEIGHT - RANK_FADE * wp["t"] / 60).clip(lower=0)
+        logit = logit + weight * min(max(rank_gap, -1.0), 1.0)
+    out = 1 / (1 + np.exp(-logit))
     return wp.assign(wp=out.where((wp["wp"] > 0) & (wp["wp"] < 1), wp["wp"]))
 
 

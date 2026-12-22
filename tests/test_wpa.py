@@ -141,10 +141,25 @@ def test_assistances_partagent_le_credit_du_kill(con):
     assert totals["Team0"] == pytest.approx(0.5, abs=1e-9)
 
 
-def test_soften_start():
+def test_private_start():
     # L'avis de départ est réduit de moitié en logit ou retiré ; les certitudes (0 et 1) ne changent pas.
     import pandas as pd
-    from compute_wpa import soften_start
+    from compute_wpa import RANK_FADE, RANK_WEIGHT, private_start
     wp = pd.DataFrame({"match_id": [1, 1, 1, 2, 2], "t": [0, 60, 120, 0, 60], "wp": [0.8, 0.5, 1.0, 0.3, 0.3]})
-    assert soften_start(wp, kept=0)["wp"].round(6).tolist() == [0.5, 0.2, 1.0, 0.5, 0.5]
-    assert soften_start(wp)["wp"].round(6).tolist()[:3] == [0.666667, 0.333333, 1.0]  # cotes 4 -> 2 et 1 -> 1/2
+    assert private_start(wp, kept=0)["wp"].round(6).tolist() == [0.5, 0.2, 1.0, 0.5, 0.5]
+    assert private_start(wp)["wp"].round(6).tolist()[:3] == [0.666667, 0.333333, 1.0]  # cotes 4 -> 2 et 1 -> 1/2
+    # L'écart de rang s'ajoute en logit, plafonné à un rang, et s'efface avec le temps.
+    even = pd.DataFrame({"match_id": 1, "t": [0, 600, 3600], "wp": 0.5})
+    out = private_start(even, rank_gap=3)["wp"]
+    expected = [1 / (1 + math.exp(-w)) for w in (RANK_WEIGHT, RANK_WEIGHT - 10 * RANK_FADE, 0)]
+    assert out.tolist() == pytest.approx(expected)
+    assert private_start(even, rank_gap=-3)["wp"].tolist() == pytest.approx([1 - p for p in expected])
+
+
+def test_rank_gap():
+    # Un rang entier d'écart vaut 1 ; sous quatre rangs connus dans une équipe, pas d'écart.
+    import match_review as mr
+    mi = {"players": [{"account_id": i, "team": int(i >= 6)} for i in range(12)]}
+    ranks = {i: 60 if i < 6 else 54 for i in range(12)}
+    assert mr.rank_gap(mi, ranks) == 1
+    assert mr.rank_gap(mi, {a: r for a, r in ranks.items() if a >= 3}) is None
