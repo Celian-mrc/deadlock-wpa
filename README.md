@@ -20,6 +20,7 @@ Probabilité de victoire en cours de partie et *Win Probability Added* (WPA) par
 - [x] Ce que vaut chaque objet du magasin (WPA des objets), par héros et par moment d'achat : [docs/etude-objets.md](docs/etude-objets.md)
 - [x] Revue d'une partie, y compris une partie du jour : page HTML interactive (`scripts/match_review.py`), avec une synthèse de coach, la macro (ligne de front des voies, présence sur la carte, objectifs neutres, ganks, économie), les combats (mise en place, engagement, focus, ultis, conversion), les morts, les sauvetages, les objectifs, la précision au tir et aux capacités
 - [x] Les notes de coach de la revue mesurent-elles quelque chose ? Seuils réglés sur 23 844 joueurs-parties, et sur 60 démos pour les notes qui en demandent une : [docs/etude-notes.md](docs/etude-notes.md)
+- [x] Ce qui fait gagner un combat : modèle appris sur 61 835 combats, qui remplace les explications écrites à la main dans la revue : [docs/etude-combats.md](docs/etude-combats.md)
 
 ## Lancer le pipeline
 
@@ -300,7 +301,7 @@ Les valeurs par objet et par héros sont publiées dans [`docs/donnees/`](docs/d
 `scripts/match_review.py` produit la revue d'une partie : une page HTML autonome, en anglais, qui s'ouvre dans un navigateur sans connexion, sur ordinateur ou sur téléphone. En haut, la courbe de probabilité de victoire et la carte restent toujours visibles. Dessous, quatre onglets :
 
 - **Overview**, la vue d'équipe :
-  - **trois points à revoir** : ce qui a coûté le plus de probabilité de victoire à l'équipe (combat perdu, Mid-Boss laissé, structure perdue, morts isolées), avec les faits et la question à se poser. Pour un combat, la page compte les joueurs présents et les ultis utilisables avant la première mort : un ulti qui revient dans les premières secondes du combat compte ;
+  - **trois points à revoir** : ce qui a coûté le plus de probabilité de victoire à l'équipe (combat perdu, Mid-Boss laissé, structure perdue, morts isolées), avec les faits. Pour un combat, un modèle donne les chances de le gagner 10 secondes avant la première mort, et ce que pèse chaque facteur : joueurs sur place, vie, souls, ultis prêts. La page dit aussi qui était là à la première mort, et qui est arrivé après ;
   - **les moments clés** : les combats et les objectifs qui ont le plus fait bouger la probabilité de victoire ;
   - l'histoire de la partie, ses trois phases, et le bilan des objectifs ;
 - **Fights** : tous les combats d'au moins 2 kills, le rapport de chacun, les deux équipes à cet instant et la chronologie ;
@@ -369,7 +370,7 @@ La revue fonctionne pour toute partie que deadlock-api a enregistrée, y compris
 - **le draft compte pour moitié** : seul, il désigne le vainqueur dans 56 % des cas (intervalle à 95 % : 52 à 59 %), mais environ deux fois moins fort qu'annoncé (pente de calibration de 0,54, de 0,29 à 0,80) ;
 - **l'écart de rang des équipes** s'ajoute, d'après le rang classé actuel de chaque joueur (deadlock-api). Il est plafonné à un rang et s'efface avec le temps. Il faut au moins quatre rangs connus par équipe ; sinon, seul le draft compte.
 
-Avec les deux, le modèle désigne le vainqueur dans 67 % des cas au départ. Jugé sur des groupes de joueurs qui n'ont pas servi au réglage, le rang améliore la log loss de 0,067 au départ (de 0,039 à 0,095) et de 0,024 à 10 minutes (de 0,006 à 0,041) ; à 20 minutes, le gain n'est plus net. Le rang d'aujourd'hui donne le même résultat que le dernier rang connu avant chaque partie. L'expérience et le winrate des joueurs sur leur héros ont été testés aussi : leur gain n'est pas prouvé sur cet échantillon, ils ne sont pas utilisés. Ces joueurs ne sont pas tous des pros.
+Avec les deux, le modèle désigne le vainqueur dans 67 % des cas au départ. Toujours jugé sur des groupes de joueurs qui n'ont pas servi au réglage, le rang améliore la log loss de 0,067 au départ (de 0,039 à 0,095) et de 0,024 à 10 minutes (de 0,006 à 0,041) ; à 20 minutes, le gain n'est plus net. Le rang d'aujourd'hui donne le même résultat que le dernier rang connu avant chaque partie. L'expérience et le winrate des joueurs sur leur héros ont été testés aussi : leur gain n'est pas prouvé sur cet échantillon, ils ne sont pas utilisés. Ces joueurs ne sont pas tous des pros.
 
 **La voie de départ** est celle où le joueur se trouve vraiment entre 0:30 et 4:00. Le jeu attribue une voie à chacun (`assigned_lane`), mais les équipes les échangent : c'est le cas d'au moins un joueur dans 92 % de 216 parties privées, contre 7,5 % de 120 parties classées.
 
@@ -386,6 +387,24 @@ Les icônes des héros, des objets et des capacités et la carte viennent de l'A
 La mise en forme suit le skill [unslop](https://github.com/heydamir/unslop) de Damir Sokolovsky (CC BY 4.0) : cadre neutre, une seule couleur d'accent, le bleu et le rouge réservés aux deux équipes, des timecodes qui placent la lecture à l'instant.
 
 La page ne contient ni identifiant de compte ni nom de joueur : les joueurs y sont désignés par leur héros. `--compte` sélectionne un joueur par son identifiant sans l'écrire dans la page. Les revues restent dans `data/reviews/`, hors du dépôt. Le modèle a appris sur les parties classées du 5 novembre au 2 décembre : pour une partie récente, il ignore les patchs suivants, et le script prévient si la partie n'est pas une partie classée en mode Normal.
+
+## Ce qui fait gagner un combat
+
+La probabilité de victoire dit combien un combat a coûté, pas pourquoi. `scripts/fight_study.py` apprend donc un second modèle, sur 61 835 combats d'au moins deux morts dans 3 967 parties classées. Dix secondes avant la première mort, il désigne le vainqueur dans 70 % des combats décidés, et dans 72 % sur 853 parties privées qu'il n'avait jamais vues. À partir d'une situation égale :
+
+| Avantage | Chances de gagner le combat |
+|---|---|
+| Un joueur de plus sur place (moins de 1 500 unités) | +9 points |
+| Un joueur de plus à proximité (1 500 à 5 000 unités) | +6 points |
+| 10 points de vie moyenne de plus | +4 points |
+| Avance de 5 % du total des souls, à 20 minutes | +11 points |
+| Un ulti prêt de plus (63 démos, entre +1 et +6) | +4 points |
+
+Apprendre sur plus de parties n'apporterait rien : la qualité ne bouge plus au-delà de 1 000. Le modèle ne connaît ni les héros, ni les objets, ni le terrain, et il mesure des associations, pas des causes. La méthode, la calibration et les limites sont dans [docs/etude-combats.md](docs/etude-combats.md). Les poids sont dans `docs/donnees/modele-combat.json` : la page les applique sans appeler aucun service, et aucun texte n'est écrit pour une partie en particulier.
+
+```bash
+WPA_DATA_DIR=data/joueurs python scripts/fight_study.py    # 2 min
+```
 
 ## Les notes de coach mesurent-elles quelque chose ?
 

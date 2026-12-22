@@ -1,0 +1,18 @@
+{
+ "before": {
+  "close": 0.374,
+  "near": 0.2511,
+  "health": 1.4742,
+  "souls": 3.9065,
+  "souls_minute": 5.0914,
+  "ults": 0.1538
+ },
+ "after": {
+  "close": -0.009,
+  "near": 0.0365,
+  "souls": 2.8115,
+  "souls_minute": 3.5225,
+  "alive": 0.2119,
+  "first": 0.9621
+ }
+}

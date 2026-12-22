@@ -56,6 +56,7 @@ from item_study import HERO_ITEM_TABLE, ITEM_TABLE, META_TABLE, MIN_HOLD_S
 from kill_contribution import CONTRIBUTION_SCORE, anchors, indexer, reconstruct_match
 from lake import PROJECT_ROOT, REFERENCE_DIR, data_dir, utf8_output
 from match_metadata import USER_AGENT
+import fight_model
 import review_macro
 import review_moments
 from review_assets import item_catalog, page_assets
@@ -547,7 +548,9 @@ def page_data(con, mi: dict, anonymous: bool, demo: dict | None = None) -> dict:
             WHERE destroyed_time_s IS NOT NULL AND owner_team IN ('Team0', 'Team1')""").fetchall()],
         world, demo, (map_info or {}).get("lanes") or [], shot_stats(mi),
         weapon_ids={i for i, x in catalog.items() if x.get("type") == "weapon"}, offensive=offensive,
-        bosses=[(t, k) for t, _, k, _ in bosses if k is not None], risk=death_risk() if demo else None)
+        bosses=[(t, k) for t, _, k, _ in bosses if k is not None], risk=death_risk() if demo else None,
+        souls={q["player_slot"]: [(r["time_stamp_s"], r.get("net_worth") or 0) for r in q.get("stats") or []] for q in mi["players"]},
+        weights=fight_model.load_weights())
     for k in moments["kills"]:  # positions de la page : grille de la minicarte
         if k["x"] is not None:
             px, py = to_map(k["x"], k["y"], radius)
