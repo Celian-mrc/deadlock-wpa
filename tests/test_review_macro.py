@@ -40,6 +40,13 @@ def test_presence_shares_count_short_trips():
     assert zones["1"] == ["lane:jaune"] and shares["1"] == {"jungle:1": 0.4, "lane:jaune": 0.6}
 
 
+def test_played_lanes():
+    # 1 : attribué en jaune, joue en verte. 2 : partagé entre deux voies, garde la sienne. 3 : sans position, idem.
+    paths = {1: path([(7000, 0, 100)] * 300), 2: path([(-7000, 0, 100)] * 135 + [(7000, 0, 100)] * 165)}
+    lane = {p["slot"]: p["lane"] for p in rx.played_lanes(PLAYERS, paths, LANES)}
+    assert (lane[1], lane[2], lane[3]) == (6, 1, 4)
+
+
 def test_lanes_at_10():
     snaps = {s: [(540, 5000 + 100 * s), (720, 8000 + 100 * s)] for s in range(1, 13)}
     kills = [{"t": 300, "victim": 7, "killer": 1}, {"t": 400, "victim": 2, "killer": 8},

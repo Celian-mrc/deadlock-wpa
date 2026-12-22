@@ -17,6 +17,8 @@ import math
 from review_moments import OBJECTIVE_SOON_S, RISK_NEAR, _pos, zone
 
 LANE_NAMES = {1: "jaune", 4: "bleue", 6: "verte"}  # voies des joueurs (assigned_lane) et des démos
+PLAYED_FROM_S, PLAYED_TO_S = 30, 240  # voie jouée : positions de 0:30 à 4:00
+PLAYED_MIN, PLAYED_SHARE = 20, 0.6    # ... au moins 20 positions (1 minute) en voie, dont 60 % dans la même
 LANING_END_S = 600        # bilan des voies à 10 minutes
 SAMPLE_S = 3              # présence : une position toutes les 3 secondes
 NEUTRAL_RADIUS = 2500.0   # présent à un Rift ou au Mid-Boss : à moins de 2 500 unités du site
@@ -104,6 +106,25 @@ def presence(paths: dict, team_of: dict[int, int], lanes: list[dict], end_t: int
         n = sum(total.values())
         shares[str(slot)] = {z: round(c / n, 4) for z, c in sorted(total.items())} if n else {}
     return zones, shares
+
+
+def played_lanes(players: list[dict], paths: dict, lanes: list[dict]) -> list[dict]:
+    """Joueurs avec la voie vraiment jouée au départ. Le jeu donne une voie à chacun (assigned_lane), mais une équipe
+    peut les échanger, surtout en partie organisée. La voie où le joueur passe le plus de temps de PLAYED_FROM_S à
+    PLAYED_TO_S remplace alors la voie attribuée ; sans majorité nette, la voie attribuée reste."""
+    ids = {name: i for i, name in LANE_NAMES.items()}
+    out = []
+    for p in players:
+        counts: dict[str, int] = {}
+        for t in range(PLAYED_FROM_S, PLAYED_TO_S, SAMPLE_S):
+            pos = _pos(paths, p["slot"], t)
+            z = zone(pos[0], pos[1], lanes) if pos and pos[2] > 0 else ""
+            if z.startswith("lane:"):
+                counts[z[5:]] = counts.get(z[5:], 0) + 1
+        best = max(counts, key=counts.get) if counts else None
+        clear = best in ids and sum(counts.values()) >= PLAYED_MIN and counts[best] >= PLAYED_SHARE * sum(counts.values())
+        out.append({**p, "lane": ids[best] if clear else p.get("lane")})
+    return out
 
 
 def lanes_at_10(players: list[dict], snapshots: dict[int, list], kills: list[dict], structures: list[dict]) -> list[dict]:
@@ -474,6 +495,7 @@ def build(players: list[dict], paths: dict, lanes: list[dict], end_t: int, momen
           precision: dict, demo_ref: dict | None = None) -> dict:
     """Macro et synthèse de la partie, pour la page."""
     team_of = {p["slot"]: p["team"] for p in players}
+    players = played_lanes(players, paths, lanes)
     lanes10 = lanes_at_10(players, snapshots, moments["kills"], moments["structures"])
     econ = economy(players, stats, deaths, end_t, rank_tier, reference, firsts)
     attend = attendance(moments["fights"], team_of)
