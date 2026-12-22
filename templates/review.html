@@ -116,6 +116,7 @@ select { font: inherit; color: inherit; background: var(--card); border: 1px sol
 .readout strong { display: block; font-size: 32px; line-height: 36px; font-weight: 500; font-variant-numeric: tabular-nums; }
 #chart { width: 100%; display: block; touch-action: pan-y; }
 #chart text { fill: var(--ink-3); font-size: 11px; font-family: var(--mono); }
+#chart > line, #chart > path, #chart > text { pointer-events: none; }
 #chart .marker { cursor: pointer; }
 #chart .ring { fill: none; stroke: transparent; stroke-width: 2; }
 #chart .hot .ring { stroke: var(--ink); }
@@ -123,6 +124,18 @@ select { font: inherit; color: inherit; background: var(--card); border: 1px sol
            box-shadow: 0 8px 24px rgba(0, 0, 0, 0.08); display: none; max-width: 280px; z-index: 5; }
 .tooltip strong { font-size: 14px; font-weight: 500; }
 .tooltip .key { display: inline-block; width: 12px; height: 2px; vertical-align: middle; margin-right: 8px; }
+.pop { position: absolute; z-index: 6; width: 448px; max-width: 100%; background: var(--card); border: 1px solid var(--axis); border-radius: 12px; padding: 16px; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.16); font-size: 13px; }
+.pop:focus { outline: none; }
+.pop .top { margin: 0; padding: 0; display: flex; align-items: center; gap: 8px; }
+.pop .top .x { margin-left: auto; width: 28px; height: 28px; padding: 0; border: 0; display: inline-flex; align-items: center; justify-content: center; }
+.pop .name { font-size: 15px; font-weight: 500; margin: 8px 0 4px; }
+.pop .facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 12px; margin: 12px 0; }
+.pop .facts > :nth-child(odd) { color: var(--ink-3); }
+.pop .feedline, .pop .line-item { display: flex; align-items: center; gap: 8px; padding: 4px 0; flex-wrap: wrap; }
+.pop .feedline .val { margin-left: auto; }
+.pop .more { width: 100%; margin-top: 12px; }
+#chart .marker:focus-visible { outline: none; }
+#chart .marker:focus-visible .ring { stroke: var(--ink); }
 .chart-wrap { position: relative; margin-top: 12px; }
 .chart-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; color: var(--ink-3); font-size: 12px; margin-top: 8px; align-items: center; }
 .chart-legend > span { display: inline-flex; align-items: center; gap: 4px; }
@@ -246,12 +259,14 @@ select { font: inherit; color: inherit; background: var(--card); border: 1px sol
 .aim h4 { font-size: 12px; font-weight: 500; color: var(--ink-3); margin: 0 0 12px; }
 .aim .figure { font-size: 28px; line-height: 32px; font-weight: 500; font-variant-numeric: tabular-nums; }
 .aim .figure small { font-size: 13px; color: var(--ink-2); font-weight: 400; margin-left: 8px; }
-.bullet { position: relative; height: 24px; margin: 12px 0 4px; }
+.bullet { position: relative; height: 24px; margin: 28px 0 20px; }
+.bullet .lab { position: absolute; transform: translateX(-50%); white-space: nowrap; font-size: 12px; line-height: 16px; }
+.bullet .lab.up { bottom: 24px; color: var(--ink); font-weight: 500; }
+.bullet .lab.down { top: 24px; color: var(--ink-3); }
 .bullet .track { position: absolute; left: 0; right: 0; top: 11px; height: 2px; background: var(--grid); }
-.bullet .band { position: absolute; top: 7px; height: 10px; border-radius: 2px; background: var(--raised); border: 1px solid var(--line); }
+.bullet .band { position: absolute; top: 7px; height: 10px; border-radius: 2px; background: var(--grid); border: 1px solid var(--axis); }
 .bullet .median { position: absolute; top: 3px; width: 2px; height: 18px; background: var(--ink-3); }
 .bullet .me { position: absolute; top: 5px; width: 14px; height: 14px; border-radius: 50%; margin-left: -7px; border: 2px solid var(--card); }
-.bullet-scale { display: flex; justify-content: space-between; font-size: 11px; color: var(--ink-3); font-family: var(--mono); }
 .kv { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px 16px; font-size: 13px; margin-top: 16px; align-items: baseline; }
 .kv .k { color: var(--ink-2); }
 .kv .v { font-family: var(--mono); font-variant-numeric: tabular-nums; text-align: right; }
@@ -463,6 +478,7 @@ select { font: inherit; color: inherit; background: var(--card); border: 1px sol
     <div class="chart-wrap">
       <svg id="chart" role="img"></svg>
       <div class="tooltip" id="tooltip"></div>
+      <div class="pop" id="pop" role="dialog" tabindex="-1" hidden></div>
     </div>
     <div class="chart-legend" id="chart-legend"></div>
     <div class="mcards-head"><h2>Key moments</h2><span class="muted">Fights and objectives that moved win probability most</span></div>
@@ -798,7 +814,7 @@ const DATA = /*__REVIEW_DATA__*/null;
   }
 
   // --- Header, roster ------------------------------------------------------------------------------------
-  function selectPlayer(slot) { state.slot = slot; state.focus = null; renderAll(); }
+  function selectPlayer(slot) { closePop(); state.slot = slot; state.focus = null; renderAll(); }
   function renderHeader() {
     const p = P[state.slot];
     const won = (team() === 0) === DATA.match.team0_won;
@@ -1024,13 +1040,16 @@ const DATA = /*__REVIEW_DATA__*/null;
       tx.textContent = mmss(t);
       chart.append(tx);
     }
+    const bars = [];
     // Fights with 2+ kills: short bars under the curve, out of its way.
     for (const f of M.fights) {
       if (f.kills.length < 2) continue;
       const x = X(f.start), w = Math.max(4, X(f.end) - x);
       const g = svg("g", { class: "marker", "data-key": momentKey("fight", f) });
       g.append(svg("rect", { x, y: base + 8, width: w, height: 4, rx: 2, fill: "var(--axis)" }), svg("rect", { x: x - 3, y: base + 1, width: w + 6, height: 18, fill: "transparent" }));
-      g.addEventListener("click", (e) => { e.stopPropagation(); focusOn("fight", f, f.start); });
+      const mark = { x: x + w / 2, y: base, t: f.start, key: `bar:${f.id}`, type: "fight", ref: f, title: fightTitle(f), value: forTeam(f.d0) };
+      bars.push(mark);
+      popMarker(g, mark);
       chart.append(g);
     }
     // Win probability is sampled every 5 s and around each event: points are joined. A contribution only moves at events: steps.
@@ -1058,9 +1077,10 @@ const DATA = /*__REVIEW_DATA__*/null;
         if (keys.has(key)) continue;
         const x = X(m.t), y = Y(valueOn(s, m.t));
         const g = svg("g", { class: "marker", transform: `translate(${x},${y})`, "data-key": key });
-        g.append(svg("circle", { r: 9, fill: "transparent" }), svg("circle", { r: 4.5, fill: teamColor(m.k), stroke: "var(--card)", "stroke-width": 1.5 }));
-        g.addEventListener("click", (e) => { e.stopPropagation(); focusOn(m.type, m.ref, m.t); });
-        marks.push({ x, y, t: m.t, label: m.label });
+        g.append(svg("circle", { r: 9, fill: "transparent" }), svg("circle", { r: 4.5, fill: teamColor(m.k), stroke: "var(--card)", "stroke-width": 1.5 }), svg("circle", { r: 8, class: "ring" }));
+        const mark = { x, y, t: m.t, key, type: m.type, ref: m.ref, title: m.label, label: m.label, value: m.ref.d0 != null ? forTeam(m.ref.d0) : null };
+        popMarker(g, mark);
+        marks.push(mark);
         chart.append(g);
       }
       // Key moments: large discs, the ones of the cards below. Blue when our chances rose, red when they fell.
@@ -1079,17 +1099,27 @@ const DATA = /*__REVIEW_DATA__*/null;
         if (y !== y0) g.append(svg("line", { x1: 0, y1: 0, x2: 0, y2: y0 - y, stroke: color, "stroke-width": 1 }));
         g.append(svg("circle", { r: R, fill: color, stroke: "var(--card)", "stroke-width": 2 }), svg("circle", { r: R + 3, class: "ring" }),
           svg("use", { href: `#i-${m.type === "structure" ? m.ref.category : m.type}`, x: -0.62 * R, y: -0.62 * R, width: 1.24 * R, height: 1.24 * R, fill: "none", stroke: "#ffffff", "stroke-width": 2, "stroke-linecap": "round", "stroke-linejoin": "round" }));
-        g.addEventListener("click", (e) => { e.stopPropagation(); focusOn(m.type, m.ref, m.t); });
-        marks.push({ x, y, t: m.t, big: true, label: `${m.type === "fight" ? fightTitle(m.ref) : m.type === "structure" ? structureText(m.ref) : bossText(m.ref)} (${pts(v)})` });
+        const title = m.type === "fight" ? fightTitle(m.ref) : m.type === "structure" ? structureText(m.ref) : bossText(m.ref);
+        const mark = { x, y, t: m.t, key, type: m.type, ref: m.ref, big: true, title, label: `${title} (${pts(v)})`, value: v };
+        popMarker(g, mark);
+        marks.push(mark);
         chart.append(g);
       }
     } else {
       for (const m of playerMoments()) {
         const v = m.type === "credit" ? m.ref[4] : forTeam(m.ref.d0);
-        chart.append(svg("circle", { cx: X(m.t), cy: Y(valueOn(s, m.t)), r: 5, fill: v != null && v < 0 ? "var(--enemy)" : "var(--ally)", stroke: "var(--card)", "stroke-width": 2 }));
+        const x = X(m.t), y = Y(valueOn(s, m.t)), key = momentKey(m.type, m.ref);
+        const title = playerMomentRow(m).querySelector(".ttl").firstChild.textContent;
+        const g = svg("g", { class: "marker", transform: `translate(${x},${y})`, "data-key": key });
+        g.append(svg("circle", { r: 6, fill: v != null && v < 0 ? "var(--enemy)" : "var(--ally)", stroke: "var(--card)", "stroke-width": 2 }), svg("circle", { r: 10, class: "ring" }));
+        const mark = { x, y, t: m.t, key, type: m.type, ref: m.ref, title, label: title, value: v };
+        popMarker(g, mark);
+        marks.push(mark);
+        chart.append(g);
       }
     }
-    chart._marks = marks;
+    chart._marks = marks.concat(bars);
+    if (popKey != null) placePop();
     const hoverLine = svg("line", { y1: Mg.t, y2: H - Mg.b, stroke: "var(--axis)", "stroke-width": 1, visibility: "hidden" });
     chart.append(hoverLine);
     chart.setAttribute("aria-label", state.mode === "wp"
@@ -1101,11 +1131,11 @@ const DATA = /*__REVIEW_DATA__*/null;
     const box = $("chart-legend");
     box.textContent = "";
     if (state.mode === "wp") {
-      box.append(el("span", {}, [icon("fight"), "Key moment, detailed below"]),
+      box.append(el("span", {}, [icon("fight"), "Key moment"]),
         el("span", {}, [el("span", { class: "disc", style: "background:var(--ally)" }), `Objective for ${ours()}`]),
         el("span", {}, [el("span", { class: "disc", style: "background:var(--enemy)" }), "Objective for opponents"]));
     } else box.append(el("span", {}, [el("span", { class: "disc", style: "background:var(--ally)" }), "Key moment"]));
-    box.append(el("span", {}, [el("span", { class: "band" }), "Fight with 2+ kills"]));
+    box.append(el("span", {}, [el("span", { class: "band" }), "Fight with 2+ kills"]), el("span", { text: "Click a marker for its details" }));
   }
   function valueAt(t) { return valueOn($("chart")._series, t); }
   function renderReadout() {
@@ -1122,6 +1152,7 @@ const DATA = /*__REVIEW_DATA__*/null;
     return Math.round(tFromX(((evt.clientX - rect.left) / rect.width) * W));
   }
   chartEl.addEventListener("pointermove", (evt) => {
+    if (popKey != null) return;
     const t = pointerT(evt);
     const line = chartEl._hover;
     line.setAttribute("x1", X(t)); line.setAttribute("x2", X(t)); line.setAttribute("visibility", "visible");
@@ -1132,7 +1163,7 @@ const DATA = /*__REVIEW_DATA__*/null;
       el("div", {}, [el("span", { class: "key", style: `background:var(${color})` }), state.mode === "wp" ? ours() : `${P[state.slot].hero}'s contribution`]),
       el("div", { class: "mono muted", text: mmss(t) }));
     const box = chartEl.getBoundingClientRect(), px = ((evt.clientX - box.left) / box.width) * W, py = ((evt.clientY - box.top) / box.height) * H;
-    const near = (chartEl._marks || []).map((m) => [Math.hypot(m.x - px, m.y - py) - (m.big ? 6 : 0), m]).sort((a, b) => a[0] - b[0])[0];
+    const near = (chartEl._marks || []).filter((m) => m.label).map((m) => [Math.hypot(m.x - px, m.y - py) - (m.big ? 6 : 0), m]).sort((a, b) => a[0] - b[0])[0];
     const mark = near && near[0] <= 8 ? near[1] : null;
     const f = M.fights.find((x) => x.kills.length >= 2 && t >= x.start - 2 && t <= x.end + 2);
     if (mark) tip.append(el("div", { text: `${mmss(mark.t)} · ${mark.label}` }));
@@ -1147,6 +1178,7 @@ const DATA = /*__REVIEW_DATA__*/null;
   chartEl.addEventListener("click", (evt) => { state.focus = null; setTime(pointerT(evt)); });
   for (const [id, mode] of [["mode-wp", "wp"], ["mode-contrib", "contrib"]]) {
     $(id).addEventListener("click", () => {
+      closePop();
       state.mode = mode;
       $("mode-wp").setAttribute("aria-pressed", String(mode === "wp"));
       $("mode-contrib").setAttribute("aria-pressed", String(mode === "contrib"));
@@ -1650,13 +1682,87 @@ const DATA = /*__REVIEW_DATA__*/null;
       box.append(el("h3", {}, [icon("urn"), ref.delivered ? `Urn delivered by ${hero(ref.slot)}` : `${hero(ref.slot)} dropped the Urn`, el("span", { class: "muted mono", text: `${mmss(ref.pickup)}–${mmss(ref.t)}` })]));
     }
   }
-  function focusOn(type, ref, t) {
+  function focusOn(type, ref, t, scroll = true) {
+    if (scroll) closePop();
     state.focus = { type, ref, key: momentKey(type, ref) };
     state.view = type === "fight" ? zoomOn(ref) : null;
     updateMapTools();
     setTime(t);
-    $("detail").scrollIntoView({ block: "nearest", behavior: "smooth" });
+    if (scroll) $("detail").scrollIntoView({ block: "nearest", behavior: "smooth" });
   }
+
+  // --- Marker details -------------------------------------------------------------------------------------
+  // A click on a marker of the chart opens its details next to it, without leaving the chart.
+  let popKey = null;
+  function closePop(refocus = false) {
+    if (popKey == null) return;
+    const key = popKey;
+    popKey = null;
+    $("pop").hidden = true;
+    if (refocus) [...$("chart").querySelectorAll(".marker")].find((g) => g.dataset.key === key)?.focus();
+  }
+  function popFacts(rows) { return el("div", { class: "facts" }, rows.filter(Boolean).flatMap(([k, v]) => [el("span", { text: k }), v && v.nodeType ? v : el("span", { text: v })])); }
+  function popBody(type, ref) {
+    const me = team(), them = 1 - me, out = [];
+    if (type === "fight") {
+      const su = ref.setup, conv = ref.conversion || [];
+      const gap = su && su.networth ? su.networth[me] - su.networth[them] : null;
+      out.push(popFacts([
+        ["Where", zoneText(ref.zone) || "—"],
+        su && ["In the fight", `${su.present[me].length} of ours, ${su.present[them].length} of theirs`],
+        su && su.ults_ready && ["Ults ready", `${su.ults_ready[me].length} for us, ${su.ults_ready[them].length} for them`],
+        gap != null && ["Souls at the start", `${compact(Math.abs(gap))} ${gap >= 0 ? "ahead" : "behind"}`],
+        ["Next minute", conv.length ? conv.map(([, kind, k]) => `${OBJECTIVE_NAMES[kind] || kind} for ${k === me ? "us" : "them"}`).join(", ") : "No objective taken"]]));
+      for (const i of ref.kills) out.push(killFeedLine(M.kills[i]));
+    } else if (type === "structure") {
+      const shares = DATA.credits.filter((c) => c[2] === ref.event_id && c[3] === "structure détruite" && Math.abs(c[4]) > 0).sort((a, b) => Math.abs(b[4]) - Math.abs(a[4]));
+      if (shares.length) out.push(el("div", { class: "muted", text: "Shared by objective damage" }));
+      for (const c of shares) out.push(el("div", { class: "feedline" }, [heroIcon(c[0], { size: 22 }), el("span", { text: hero(c[0]) }), valueText(c[4])]));
+    } else if (type === "midboss" || type === "rift") {
+      const seen = X_ && X_.neutral[type === "rift" ? "rifts" : "bosses"].find((x) => x.t === ref.t);
+      const near = (k) => (seen && seen.present[k].length ? el("span", { class: "icons" }, seen.present[k].map((s) => heroIcon(s))) : "Nobody");
+      out.push(popFacts([type === "rift" && ["Lane", LANES[ref.lane]], ref.crystals && ["Crystals", `${ref.crystals[0]} for us, ${ref.crystals[1]} for them`],
+        seen && ["Ours nearby", near(me)], seen && ["Theirs nearby", near(them)]]));
+    } else if (type === "urn") {
+      out.push(popFacts([["Carried by", hero(ref.slot)], ["Picked up", mmss(ref.pickup)], ["Delivered", mmss(ref.t)]]));
+    } else if (type === "credit") {
+      const k = killOfCredit(ref);
+      if (k) out.push(killFeedLine(k));
+    }
+    return out;
+  }
+  function placePop() {
+    const mark = ($("chart")._marks || []).find((m) => m.key === popKey);
+    if (!mark) { closePop(); return; }
+    const pop = $("pop"), w = pop.offsetWidth;
+    pop.style.left = Math.max(0, Math.min(W - w, mark.x - w / 2)) + "px";
+    pop.style.top = mark.y + 20 + "px";
+  }
+  function openPop(mark) {
+    const { type, ref, t, key } = mark;
+    tip.style.display = "none";
+    focusOn(type, ref, t, false);
+    popKey = key;
+    const pop = $("pop");
+    pop.textContent = "";
+    const close = el("button", { type: "button", class: "x", "aria-label": "Close" }, icon("x"));
+    close.addEventListener("click", () => closePop(true));
+    const more = el("button", { type: "button", class: "more", text: "Full details and map" });
+    more.addEventListener("click", () => focusOn(type, ref, t));
+    pop.append(el("div", { class: "top" }, [timecode(t), mark.value != null ? valueText(mark.value) : null, close]), el("div", { class: "name", text: mark.title }), ...popBody(type, ref), more);
+    pop.setAttribute("aria-label", mark.title);
+    pop.hidden = false;
+    placePop();
+    pop.focus({ preventScroll: true });
+  }
+  function popMarker(g, mark) {
+    // Marks of the chart open with a click or with the keyboard.
+    for (const [k, v] of [["tabindex", "0"], ["role", "button"], ["aria-label", `${mmss(mark.t)}, ${mark.title}`]]) g.setAttribute(k, v);
+    g.addEventListener("click", (e) => { e.stopPropagation(); if (popKey === mark.key) closePop(true); else openPop(mark); });
+    g.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openPop(mark); } });
+  }
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") closePop(true); });
+  document.addEventListener("pointerdown", (e) => { if (popKey != null && !e.target.closest("#pop, #chart .marker")) closePop(); });
 
 
   // --- Coach summary --------------------------------------------------------------------------------------
@@ -2151,9 +2257,10 @@ const DATA = /*__REVIEW_DATA__*/null;
         left.append(el("div", { class: "bullet", role: "img", "aria-label": `Accuracy ${pct(acc)}; ${p.hero} median ${pct(ref.median)}, middle half ${pct(ref.q1, 0)} to ${pct(ref.q3, 0)}` }, [
           el("span", { class: "track" }), el("span", { class: "band", style: `left:${X(ref.q1)};width:calc(${X(ref.q3)} - ${X(ref.q1)})` }),
           el("span", { class: "median", style: `left:${X(ref.median)}` }),
-          el("span", { class: "me", style: `left:${X(acc)};background:${d <= -AIM_GAP ? "var(--enemy)" : "var(--ally)"}` })]),
-          el("div", { class: "bullet-scale" }, [el("span", { text: pct(lo, 0) }), el("span", { text: pct(hi, 0) })]),
-          el("div", { class: "muted", style: "font-size:12px;margin-top:4px", text: `${Math.abs(d) < 1 ? "At" : d > 0 ? `${Math.round(d)} pts above` : `${Math.round(-d)} pts below`} the ${p.hero} median (${pct(ref.median, 0)}). Grey band: the middle half of ${p.hero} players, ${pct(ref.q1, 0)} to ${pct(ref.q3, 0)}` }));
+          el("span", { class: "me", style: `left:${X(acc)};background:${d <= -AIM_GAP ? "var(--enemy)" : "var(--ally)"}` }),
+          el("span", { class: "lab up", style: `left:${X(acc)}`, text: `This match ${pct(acc, 1)}` }),
+          el("span", { class: "lab down", style: `left:${X(ref.median)}`, text: `Usual ${p.hero} ${pct(ref.median, 1)}` })]),
+          el("div", { class: "muted", style: "font-size:12px;margin-top:4px", text: `${Math.abs(d) < 1 ? "In line with" : d > 0 ? `${Math.round(d)} pts above` : `${Math.round(-d)} pts below`} the usual ${p.hero} (median of ranked players). Grey band: half of ${p.hero} players land between ${pct(ref.q1, 0)} and ${pct(ref.q3, 0)}` }));
       }
       const kv = el("div", { class: "kv" });
       const row = (k, v, m) => kv.append(el("span", { class: "k", text: k }), el("span", { class: "v", text: v }), el("span", { class: "m", text: m || "" }));
