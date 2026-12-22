@@ -38,6 +38,7 @@ import subprocess
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import webbrowser
 from datetime import datetime, timezone
@@ -55,6 +56,7 @@ from item_study import HERO_ITEM_TABLE, ITEM_TABLE, META_TABLE, MIN_HOLD_S
 from kill_contribution import CONTRIBUTION_SCORE, anchors, indexer, reconstruct_match
 from lake import PROJECT_ROOT, REFERENCE_DIR, data_dir, utf8_output
 from match_metadata import USER_AGENT
+import fight_model
 import review_macro
 import review_moments
 from review_assets import item_catalog, page_assets
@@ -78,6 +80,8 @@ OBJECTIVE_NAMES = {0: "Core", 1: "Tier1Lane1", 2: "Tier1Lane2", 3: "Tier1Lane3",
 STAT_COLUMNS = ["time_stamp_s", "net_worth", "gold_player", "gold_player_orbs", "gold_boss", "gold_boss_orb",
                 "gold_death_loss", "kills", "deaths", "assists", "boss_damage", "ability_points", "level"]
 ASSIST_GOLD_SOURCE = 6  # source des souls gagnées par les assistances (stats.gold_sources)
+API_RANKS = "https://api.deadlock-api.com/v1/players/rank"
+RANKS_MIN = 4  # rangs connus par équipe pour se servir de l'écart de rang
 RANKED_MODE, NORMAL_GAME = 4, 1  # match_mode et game_mode des parties sur lesquelles le modèle a appris
 STRUCTURE_NAMES = {"tier1": "Guardian", "tier2": "Walker", "barracks": "Base Guardian", "shield_gen": "Shrine",
                    "titan": "Patron (phase 1)", "core": "Patron"}
@@ -182,10 +186,39 @@ def silver_from_metadata(mi: dict) -> duckdb.DuckDBPyConnection:
 
 # --- 2. WPA et contributions --------------------------------------------------------------------------
 
-def compute_review_tables(con, mi: dict, model: dict) -> None:
+def player_ranks(mi: dict) -> dict[int, int]:
+    """Rang actuel de chaque joueur (compte -> palier × 6 + sous-rang), gardé dans data/reviews/. Vide si l'API échoue."""
+    path = review_dir() / f"{mi['match_id']}_rangs.json"
+    if not path.exists():
+        query = urllib.parse.urlencode({"account_ids": ",".join(str(p["account_id"]) for p in mi["players"])})
+        req = urllib.request.Request(f"{API_RANKS}?{query}", headers={"User-Agent": USER_AGENT})
+        try:
+            with urllib.request.urlopen(req, timeout=30) as resp:
+                rows = json.load(resp)
+        except (urllib.error.URLError, TimeoutError, ValueError) as exc:
+            print(f"Rangs des joueurs indisponibles ({exc}) : le départ ne tient compte que du draft.")
+            return {}
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({r["account_id"]: r["rank"] * 6 + r["subrank"] for r in rows if r.get("rank")}))
+    return {int(a): r for a, r in json.loads(path.read_text()).items()}
+
+
+def rank_gap(mi: dict, ranks: dict[int, int]) -> float | None:
+    """Rang moyen de Team0 moins celui de Team1, en rangs entiers. None sous RANKS_MIN rangs connus dans une équipe."""
+    known = [[ranks[p["account_id"]] for p in mi["players"] if (p.get("team") or 0) == t and p["account_id"] in ranks]
+             for t in (0, 1)]
+    if min(map(len, known)) < RANKS_MIN:
+        return None
+    return (sum(known[0]) / len(known[0]) - sum(known[1]) / len(known[1])) / 6
+
+
+def compute_review_tables(con, mi: dict, model: dict, gap: float | None = None) -> None:
     """Tables wpa_* (règle du projet), puis review_kill_shares et review_credits (partage selon la contribution),
-    et review_wp : la probabilité de Team0 tous les CURVE_STEP_S et à chaque instant d'événement."""
-    day = con.execute("SELECT start_time::DATE::VARCHAR FROM matches").fetchone()[0]
+    et review_wp : la probabilité de Team0 tous les CURVE_STEP_S et à chaque instant d'événement.
+    `gap` : écart de rang des équipes d'une partie privée (rank_gap)."""
+    day, badge = con.execute("SELECT start_time::DATE::VARCHAR, average_badge FROM matches").fetchone()
+    if not badge:  # partie privée ou tournoi : le jeu n'y enregistre pas de rang
+        model = {**model, "private_match": True, "rank_gap": gap}
     run_wpa(con, model, [day], verbose=False)
 
     rows = [(b, t, kill["killer"], a, kill["damage"][a], kill["heal"][a], kill["cc"][a], kill["fight_len"])
@@ -515,7 +548,9 @@ def page_data(con, mi: dict, anonymous: bool, demo: dict | None = None) -> dict:
             WHERE destroyed_time_s IS NOT NULL AND owner_team IN ('Team0', 'Team1')""").fetchall()],
         world, demo, (map_info or {}).get("lanes") or [], shot_stats(mi),
         weapon_ids={i for i, x in catalog.items() if x.get("type") == "weapon"}, offensive=offensive,
-        bosses=[(t, k) for t, _, k, _ in bosses if k is not None], risk=death_risk() if demo else None)
+        bosses=[(t, k) for t, _, k, _ in bosses if k is not None], risk=death_risk() if demo else None,
+        souls={q["player_slot"]: [(r["time_stamp_s"], r.get("net_worth") or 0) for r in q.get("stats") or []] for q in mi["players"]},
+        weights=fight_model.load_weights())
     for k in moments["kills"]:  # positions de la page : grille de la minicarte
         if k["x"] is not None:
             px, py = to_map(k["x"], k["y"], radius)
@@ -612,12 +647,16 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Revue d'une partie de Deadlock (page HTML autonome).")
     parser.add_argument("match_id", type=int)
     parser.add_argument("--joueur", help="héros ou emplacement du joueur sélectionné à l'ouverture")
+    parser.add_argument("--noms", nargs=2, metavar=("EQUIPE", "ADVERSAIRE"),
+                        help="noms des équipes, celle du joueur choisi par --joueur en premier")
     parser.add_argument("--compte", type=int, help="identifiant de compte du joueur (non écrit dans la page)")
     parser.add_argument("--anonyme", action="store_true", help="sans numéro de partie ni date")
     parser.add_argument("--sortie", type=Path, help="fichier HTML (défaut : data/reviews/<match_id>.html)")
     parser.add_argument("--ouvrir", action="store_true", help="ouvrir la page dans le navigateur")
     parser.add_argument("--sans-demo", action="store_true", help="ne pas télécharger la démo (métadonnées seules)")
     args = parser.parse_args()
+    if args.noms and args.joueur is None and args.compte is None:
+        parser.error("--noms demande --joueur ou --compte, pour savoir quelle équipe porte le premier nom")
 
     start = time.monotonic()
     mi = fetch_metadata(args.match_id)
@@ -625,10 +664,16 @@ def main() -> None:
         print("Attention : le modèle a appris sur des parties classées en mode Normal ; "
               f"celle-ci (match_mode {mi.get('match_mode')}, game_mode {mi.get('game_mode')}) sort de ce cadre.")
     con = silver_from_metadata(mi)
-    compute_review_tables(con, mi, load_wpa_model())
+    private = not con.execute("SELECT average_badge FROM matches").fetchone()[0]
+    gap = rank_gap(mi, player_ranks(mi)) if private else None
+    compute_review_tables(con, mi, load_wpa_model(), gap)
     demo = demo_events(args.match_id, not args.sans_demo)
     data = page_data(con, mi, args.anonyme, demo)
+    data["match"]["ranks_used"] = gap is not None
     data["selected"] = choose_player(con, mi, args.joueur, args.compte)
+    if args.noms:
+        mine = next(p["team"] for p in data["players"] if p["slot"] == data["selected"])
+        data["team_names"] = args.noms if mine == 0 else args.noms[::-1]
     out = args.sortie or review_dir() / f"{args.match_id}.html"
     write_page(data, out)
     print(f"Revue : {out} ({time.monotonic() - start:.1f} s)")

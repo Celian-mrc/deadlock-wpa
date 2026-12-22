@@ -17,6 +17,8 @@ capacité alors qu'il risquait fort de mourir dans les 10 s, et qui survit.
 
 import math
 
+import fight_model
+
 FIGHT_GAP_S = 15         # deux kills à plus de 15 s l'un de l'autre ouvrent deux combats
 FIGHT_RADIUS = 4000.0    # ... ou à plus de 4 000 unités du dernier kill du combat
 FIGHT_LEAD_S = 40        # début d'un combat : on remonte au plus 40 s avant son premier kill
@@ -41,6 +43,7 @@ MIN_BURSTS = 5           # ... jugé sur au moins 5 salves ; en dessous, on la c
 FRONT_LANES = {1: "jaune", 4: "bleue", 6: "verte"}  # voies des joueurs (assigned_lane) et des démos
 FRONT_MAX_AGE_S = 10     # ligne de front de la vague relevée au plus 10 s avant la mort
 OVEREXTEND_GAP = 1500.0  # mort trop avancée : 1 500 unités ou plus devant sa vague, dans la moitié adverse de la carte
+LATE_S = 3               # héros arrivé après la première mort : au moins 3 s après
 OBJECTIVE_SOON_S = 30    # objectif perdu « à cause » d'une mort : pris par l'adversaire dans les 30 s qui suivent
 SAVE_RISK = 0.25         # sauvetage : l'allié avait au moins 25 % de risque de mourir dans les 10 s
 RISK_NEAR, RISK_CLOSE, RISK_DROP_S, RISK_HORIZON_S = 2300.0, 1000.0, 3, 10  # mêmes définitions que saves_study.py
@@ -289,10 +292,8 @@ def death_context(kills: list[dict], team_of: dict[int, int], paths: dict, repla
         k["enemies_near"] = enemies
 
 
-def fights(kills: list[dict], team_of: dict[int, int], paths: dict, replay: Replay | None,
-           lanes: list[dict]) -> list[dict]:
-    """Combats : kills enchaînés à moins de FIGHT_GAP_S et FIGHT_RADIUS du précédent. Un combat d'au moins
-    deux kills devient un moment d'équipe ; un kill isolé reste un kill."""
+def group_kills(kills: list[dict]) -> list[list[int]]:
+    """Kills enchaînés à moins de FIGHT_GAP_S et FIGHT_RADIUS du précédent : les indices de chaque combat."""
     groups: list[list[int]] = []
     for i, k in enumerate(kills):
         if groups:
@@ -303,6 +304,14 @@ def fights(kills: list[dict], team_of: dict[int, int], paths: dict, replay: Repl
                 groups[-1].append(i)
                 continue
         groups.append([i])
+    return groups
+
+
+def fights(kills: list[dict], team_of: dict[int, int], paths: dict, replay: Replay | None,
+           lanes: list[dict], souls: dict | None = None, weights: dict | None = None) -> list[dict]:
+    """Combats (voir group_kills). Un combat d'au moins deux kills devient un moment d'équipe ; un kill isolé reste
+    un kill. souls et weights : relevés de souls et poids du modèle de combat (fight_model.py)."""
+    groups = group_kills(kills)
     out = []
     for n, g in enumerate(groups):
         ks = [kills[i] for i in g]
@@ -343,10 +352,33 @@ def fights(kills: list[dict], team_of: dict[int, int], paths: dict, replay: Repl
                  "setup": setup(int(start), present, team_of, paths, replay)}
         if replay:
             fight.update(fight_details(fight, present, team_of, replay))
+        fight["model"], fight["joined"] = None, []
+        if weights and souls and len(g) >= 2:
+            fight["model"] = fight_model.describe(weights, paths, team_of, souls, ks[0], replay.ult_ready if replay else None)
+        if fight["model"]:
+            fight["joined"] = joined(fight, present, team_of, paths, replay)
         out.append(fight)
         for i in g:
             kills[i]["fight"] = n + 1
     return out
+
+
+def joined(fight: dict, present: set[int], team_of: dict[int, int], paths: dict, replay: Replay | None) -> list[list]:
+    """Héros arrivés après la première mort : [joueur, secondes après]. Avec la démo, l'arrivée est le premier dégât
+    échangé avec un héros ; sans démo, le premier passage à moins de fight_model.CLOSE du centre du combat."""
+    first, there, out = fight["model"]["t"], {s for side in fight["model"]["there"] for s in side}, []
+    for s in sorted(present - there):
+        for t in range(first, fight["end"] + 1):
+            if replay and replay.dealt:
+                here = replay.dealt.get(s, {}).get(t) or replay.taken.get(s, {}).get(t)
+            else:
+                p = _pos(paths, s, t)
+                here = p and p[2] > 0 and math.hypot(p[0] - fight["x"], p[1] - fight["y"]) <= fight_model.CLOSE
+            if here:
+                if t - first >= LATE_S:
+                    out.append([s, t - first])
+                break
+    return sorted(out, key=lambda r: r[1])
 
 
 def setup(start: int, present: set[int], team_of: dict[int, int], paths: dict, replay: Replay | None) -> dict:
@@ -654,7 +686,8 @@ def demo_objectives(demo: dict | None, hero_slot: dict[int, int]) -> dict:
 
 def build(players: list[dict], deaths: list[tuple], events: list[tuple], objective_rows: list[tuple],
           paths: dict, demo: dict | None, lanes: list[dict], shot_stats: dict | None = None,
-          weapon_ids=frozenset(), offensive=frozenset(), bosses: list[tuple] = (), risk=None) -> dict:
+          weapon_ids=frozenset(), offensive=frozenset(), bosses: list[tuple] = (), risk=None,
+          souls: dict | None = None, weights: dict | None = None) -> dict:
     """Tous les moments de la partie, pour la page.
 
     players : {slot, team, hero_id}. events : (event_id, t, kind, d0, loser_slot, category, loser_team 0/1).
@@ -672,7 +705,7 @@ def build(players: list[dict], deaths: list[tuple], events: list[tuple], objecti
     structure_events = {(t, cat, team): (eid, d0) for eid, t, kind, d0, _, cat, team in events if kind == "structure"}
     kills = match_kills(deaths, kill_events, demo, hero_slot, paths)
     death_context(kills, team_of, paths, replay)
-    fight_list = fights(kills, team_of, paths, replay, lanes)
+    fight_list = fights(kills, team_of, paths, replay, lanes, souls, weights)
     structures = objectives(objective_rows, structure_events)
     neutral = demo_objectives(demo, hero_slot)
     gains = ([(o["t"], o["category"], 1 - o["owner"]) for o in structures]

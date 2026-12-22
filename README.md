@@ -20,6 +20,7 @@ Probabilité de victoire en cours de partie et *Win Probability Added* (WPA) par
 - [x] Ce que vaut chaque objet du magasin (WPA des objets), par héros et par moment d'achat : [docs/etude-objets.md](docs/etude-objets.md)
 - [x] Revue d'une partie, y compris une partie du jour : page HTML interactive (`scripts/match_review.py`), avec une synthèse de coach, la macro (ligne de front des voies, présence sur la carte, objectifs neutres, ganks, économie), les combats (mise en place, engagement, focus, ultis, conversion), les morts, les sauvetages, les objectifs, la précision au tir et aux capacités
 - [x] Les notes de coach de la revue mesurent-elles quelque chose ? Seuils réglés sur 23 844 joueurs-parties, et sur 60 démos pour les notes qui en demandent une : [docs/etude-notes.md](docs/etude-notes.md)
+- [x] Ce qui fait gagner un combat : modèle appris sur 61 835 combats, qui remplace les explications écrites à la main dans la revue : [docs/etude-combats.md](docs/etude-combats.md)
 
 ## Lancer le pipeline
 
@@ -295,27 +296,31 @@ Les valeurs par objet et par héros sont publiées dans [`docs/donnees/`](docs/d
 
 ## Revue d'une partie
 
-![Revue d'une partie : les joueurs, la probabilité de victoire au fil de la partie avec les objectifs, et le bilan des objectifs](docs/img/revue-partie.png)
+![Revue d'une partie : la probabilité de victoire à côté de la carte, les quatre onglets et les trois points à revoir](docs/img/revue-partie.png)
 
-`scripts/match_review.py` produit la revue d'une partie : une page HTML autonome, en anglais, qui s'ouvre dans un navigateur sans connexion. On clique sur un héros pour l'analyser. La page montre :
+`scripts/match_review.py` produit la revue d'une partie : une page HTML autonome, en anglais, qui s'ouvre dans un navigateur sans connexion, sur ordinateur ou sur téléphone. En haut, la courbe de probabilité de victoire et la carte restent toujours visibles. Dessous, quatre onglets :
 
-- **une synthèse de coach**, en haut :
-  - l'histoire de la partie en deux phrases ;
-  - les trois phases (voie, milieu, fin de partie), avec la probabilité de victoire au début et à la fin de chacune, les kills, les structures et les deux moments qui ont le plus pesé ;
-  - le bilan de chaque voie à 10 minutes ;
-  - pour le héros choisi, ce qu'il faut garder et ce qu'il faut travailler, chiffres à l'appui ;
+- **Overview**, la vue d'équipe :
+  - **trois points à revoir** : ce qui a coûté le plus de probabilité de victoire à l'équipe (combat perdu, Mid-Boss laissé, structure perdue, morts isolées), avec les faits. Pour un combat, un modèle donne les chances de le gagner 10 secondes avant la première mort, et ce que pèse chaque facteur : joueurs sur place, vie, souls, ultis prêts. La page dit aussi qui était là à la première mort, et qui est arrivé après ;
+  - **les moments clés** : les combats et les objectifs qui ont le plus fait bouger la probabilité de victoire ;
+  - l'histoire de la partie, ses trois phases, et le bilan des objectifs ;
+- **Fights** : tous les combats d'au moins 2 kills, le rapport de chacun, les deux équipes à cet instant et la chronologie ;
+- **Macro** : les voies à 10 minutes, puis la macro minute par minute ;
+- **Players** : pour le héros choisi, ce qu'il faut garder et travailler, son impact sur les kills et les objectifs, ses moments clés, ses achats et sa précision. L'impact ne compte ni les sauvetages, ni la protection, ni l'espace créé, ni le farm : la page le dit, ce n'est pas une note.
 
-- **la probabilité de victoire** de son équipe au fil de la partie, ou sa contribution cumulée. Les combats y sont marqués, et chaque objectif est posé sur la courbe, à l'instant où il tombe (Guardians, Walkers, Base Guardians, Shrines, Patron, Mid-Boss, Rifts, Urnes), dans la couleur de l'équipe qui en profite ;
-- **le bilan des objectifs** des deux équipes : kills, structures, Mid-Boss, cristaux, Rifts et Urnes livrées ;
-- **les moments clés de la partie** : les combats et les objectifs qui ont le plus fait bouger la probabilité de victoire. Un combat, c'est par exemple « Won fight · 5 kills for 1 death », entre les voies, +19,6 points, avec les héros tombés de chaque côté ;
-- **les moments clés du héros** : ses ultis et les héros qu'ils touchent (« Death Slam hit 3 heroes », suivi d'un kill), ses sauvetages (« Saved Rem », avec le risque que courait l'allié), ses multi-kills, et ses kills et morts qui ont le plus compté, avec la capacité ou l'objet du coup fatal. Une mort porte une mention quand elle survient loin de tout allié (« isolated »), avec l'ulti prêt, loin devant sa propre vague dans la moitié adverse (« ahead of wave »), ou juste avant un objectif perdu (« objective lost ») ;
+Sur la courbe, les gros marqueurs sont les moments clés, et les petits points les autres objectifs, dans la couleur de l'équipe qui en profite. Un clic ouvre une fiche sur place.
 
-![Revue d'une partie : la synthèse de coach, avec l'histoire de la partie, ses phases, les voies à 10 minutes et les notes du héros](docs/img/revue-coach.png)
+![Revue d'une partie : la fiche d'un combat, ouverte depuis la courbe](docs/img/revue-carte.png)
 
-![Revue d'une partie : moments clés de la partie et du héros, avec les icônes du jeu](docs/img/revue-moments.png)
+![Revue d'une partie : les moments clés](docs/img/revue-moments.png)
 
-![Revue d'une partie : la macro, avec ses conclusions, le contrôle des voies et la présence des héros minute par minute, les objectifs neutres et l'économie](docs/img/revue-macro.png)
+![Revue d'une partie : l'histoire de la partie, ses phases et le bilan des objectifs](docs/img/revue-coach.png)
 
+![Revue d'une partie : la macro, avec le contrôle des voies, la présence des héros classés par voie de départ, les objectifs neutres et l'économie](docs/img/revue-macro.png)
+
+Dans le détail, la page montre :
+
+- **les moments clés du héros** : ses ultis et les héros qu'ils touchent, ses sauvetages (avec le risque que courait l'allié), ses multi-kills, et ses kills et morts qui ont le plus compté. Une mort porte une mention quand elle survient loin de tout allié (« isolated »), avec l'ulti prêt, loin devant sa propre vague dans la moitié adverse (« ahead of wave »), ou juste avant un objectif perdu (« objective lost ») ;
 - **l'état de la partie à n'importe quel instant**, sur la carte du jeu : position et santé de chaque héros, structures encore debout, Rift actif, kills récents. Les équipes s'affichent avec leurs objets, et la partie peut se lire en accéléré ;
 - **le détail de chaque moment** : kills d'un combat et dégâts infligés et subis par chaque héros, cibles et suites d'un ulti, part de chaque coéquipier dans un kill selon ses dégâts, soins et contrôles ; pour une mort, la distance à sa vague et les objectifs pris par l'adversaire pendant le temps de mort ; pour un sauvetage, la santé de l'allié, les adversaires autour et son risque de mourir ;
 - **la macro** :
@@ -333,10 +338,8 @@ Les valeurs par objet et par héros sont publiées dans [`docs/donnees/`](docs/d
   - ce que l'équipe prend dans la minute qui suit ;
   - un bouton rejoue le combat sur la carte, zoomée sur la zone ;
 - **la précision du héros** : sa précision au tir comparée à la médiane de son héros (calculée sur 3 967 parties classées), la part de ses balles qui touchent un héros, ses headshots, et pour chaque capacité faite pour toucher un adversaire, la part des lancers en combat qui touchent ;
-- **le bilan des 12 joueurs** : dégâts aux héros, dégâts subis, soins et boucliers donnés aux alliés, dégâts aux objectifs, last hits, précision et écart à la médiane du héros, capacités touchées, contribution. Une phrase signale qui tire nettement moins bien que d'habitude sur son héros, et quelles capacités ratent le plus ;
+- **le bilan des 12 joueurs** : dégâts aux héros, dégâts subis, soins et boucliers donnés aux alliés, dégâts aux objectifs, last hits, précision et écart à la médiane du héros, capacités touchées, impact. Une phrase signale qui tire nettement moins bien que d'habitude sur son héros, et quelles capacités ratent le plus ;
 - **la chronologie** de la partie, filtrable (kills, objectifs, héros choisi), et **les achats du héros** avec la valeur de chaque objet pour lui, tirée de l'étude des objets.
-
-![Revue d'une partie : l'état de la partie sur la carte du jeu, et le détail d'un ulti](docs/img/revue-carte.png)
 
 ![Revue d'une partie : le rapport d'un combat, avec la mise en place, le déroulé, le focus et chaque héros](docs/img/revue-combat.png)
 
@@ -350,6 +353,7 @@ Dans la revue, un kill est partagé selon la contribution au combat plutôt qu'�
 python -m venv .venv-demos && .venv-demos/Scripts/pip install -r requirements-demos.txt  # une fois, pour lire les démos
 python scripts/match_review.py <match_id> --ouvrir         # data/reviews/<match_id>.html, ouverte dans le navigateur
 python scripts/match_review.py <match_id> --joueur Dynamo  # joueur sélectionné à l'ouverture
+python scripts/match_review.py <match_id> --joueur Dynamo --noms NousAutres EnFace  # noms des équipes, celle du joueur en premier
 python scripts/match_review.py <match_id> --anonyme        # sans numéro de partie ni date
 python scripts/match_review.py <match_id> --sans-demo      # métadonnées seules
 WPA_DATA_DIR=data/joueurs python scripts/hero_reference.py  # références de précision par héros (docs/donnees/), 4 min
@@ -360,6 +364,15 @@ WPA_DATA_DIR=data/joueurs python scripts/notes_study.py --demos 70  # + notes de
 ```
 
 La revue fonctionne pour toute partie que deadlock-api a enregistrée, y compris celles du jour. Le script télécharge le fichier de métadonnées de la partie (environ 1 Mo) et le convertit au format du data lake. Il applique ensuite le même SQL et le même modèle que le reste du projet. Sur 25 parties tirées au hasard, les tables obtenues sont identiques, ligne à ligne, à celles construites depuis le data lake.
+
+**Les parties privées** (tournois, entraînements). Le jeu n'y enregistre pas de rang : le modèle ne sait donc pas quelle équipe est la plus forte, et il a appris la valeur du draft sur des parties classées. Deux corrections, réglées sur 853 parties privées de décembre 2026 entre habitués :
+
+- **le draft compte pour moitié** : seul, il désigne le vainqueur dans 56 % des cas (intervalle à 95 % : 52 à 59 %), mais environ deux fois moins fort qu'annoncé (pente de calibration de 0,54, de 0,29 à 0,80) ;
+- **l'écart de rang des équipes** s'ajoute, d'après le rang classé actuel de chaque joueur (deadlock-api). Il est plafonné à un rang et s'efface avec le temps. Il faut au moins quatre rangs connus par équipe ; sinon, seul le draft compte.
+
+Avec les deux, le modèle désigne le vainqueur dans 67 % des cas au départ. Toujours jugé sur des groupes de joueurs qui n'ont pas servi au réglage, le rang améliore la log loss de 0,067 au départ (de 0,039 à 0,095) et de 0,024 à 10 minutes (de 0,006 à 0,041) ; à 20 minutes, le gain n'est plus net. Le rang d'aujourd'hui donne le même résultat que le dernier rang connu avant chaque partie. L'expérience et le winrate des joueurs sur leur héros ont été testés aussi : leur gain n'est pas prouvé sur cet échantillon, ils ne sont pas utilisés. Ces joueurs ne sont pas tous des pros.
+
+**La voie de départ** est celle où le joueur se trouve vraiment entre 0:30 et 4:00. Le jeu attribue une voie à chacun (`assigned_lane`), mais les équipes les échangent : c'est le cas d'au moins un joueur dans 92 % de 216 parties privées, contre 7,5 % de 120 parties classées.
 
 **La précision.** Les tirs, les tirs qui touchent, les balles sur les héros et les headshots viennent des compteurs de Valve ; ils sont exacts pour toute partie. La précision dépend surtout de l'arme : chaque joueur est donc comparé à la médiane de son héros, que `scripts/hero_reference.py` calcule sur les 3 967 parties dont les métadonnées sont déjà téléchargées (`docs/donnees/precision-heros.csv`). Combat par combat, la démo donne les balles qui touchent un héros : elles retombent exactement sur le compte de Valve pour 8 joueurs sur 12 de la partie de test, et la revue recale les autres sur ce total. La démo n'enregistre pas les tirs, mais le niveau du chargeur à chaque tick : les chargeurs vidés, convertis en balles grâce aux compteurs de Valve, donnent les balles tirées pendant le combat. Côté capacités, ne comptent que l'ulti et les capacités qui touchent un héros adverse dans la plupart des parties (`docs/donnees/capacites-heros.csv`) ; un piège ou une invocation, dont les effets arrivent surtout plus de 3 secondes après le lancer, n'est pas compté comme raté.
 
@@ -374,6 +387,24 @@ Les icônes des héros, des objets et des capacités et la carte viennent de l'A
 La mise en forme suit le skill [unslop](https://github.com/heydamir/unslop) de Damir Sokolovsky (CC BY 4.0) : cadre neutre, une seule couleur d'accent, le bleu et le rouge réservés aux deux équipes, des timecodes qui placent la lecture à l'instant.
 
 La page ne contient ni identifiant de compte ni nom de joueur : les joueurs y sont désignés par leur héros. `--compte` sélectionne un joueur par son identifiant sans l'écrire dans la page. Les revues restent dans `data/reviews/`, hors du dépôt. Le modèle a appris sur les parties classées du 5 novembre au 2 décembre : pour une partie récente, il ignore les patchs suivants, et le script prévient si la partie n'est pas une partie classée en mode Normal.
+
+## Ce qui fait gagner un combat
+
+La probabilité de victoire dit combien un combat a coûté, pas pourquoi. `scripts/fight_study.py` apprend donc un second modèle, sur 61 835 combats d'au moins deux morts dans 3 967 parties classées. Dix secondes avant la première mort, il désigne le vainqueur dans 70 % des combats décidés, et dans 72 % sur 853 parties privées qu'il n'avait jamais vues. À partir d'une situation égale :
+
+| Avantage | Chances de gagner le combat |
+|---|---|
+| Un joueur de plus sur place (moins de 1 500 unités) | +9 points |
+| Un joueur de plus à proximité (1 500 à 5 000 unités) | +6 points |
+| 10 points de vie moyenne de plus | +4 points |
+| Avance de 5 % du total des souls, à 20 minutes | +11 points |
+| Un ulti prêt de plus (63 démos, entre +1 et +6) | +4 points |
+
+Apprendre sur plus de parties n'apporterait rien : la qualité ne bouge plus au-delà de 1 000. Le modèle ne connaît ni les héros, ni les objets, ni le terrain, et il mesure des associations, pas des causes. La méthode, la calibration et les limites sont dans [docs/etude-combats.md](docs/etude-combats.md). Les poids sont dans `docs/donnees/modele-combat.json` : la page les applique sans appeler aucun service, et aucun texte n'est écrit pour une partie en particulier.
+
+```bash
+WPA_DATA_DIR=data/joueurs python scripts/fight_study.py    # 2 min
+```
 
 ## Les notes de coach mesurent-elles quelque chose ?
 
