@@ -185,7 +185,9 @@ def silver_from_metadata(mi: dict) -> duckdb.DuckDBPyConnection:
 def compute_review_tables(con, mi: dict, model: dict) -> None:
     """Tables wpa_* (règle du projet), puis review_kill_shares et review_credits (partage selon la contribution),
     et review_wp : la probabilité de Team0 tous les CURVE_STEP_S et à chaque instant d'événement."""
-    day = con.execute("SELECT start_time::DATE::VARCHAR FROM matches").fetchone()[0]
+    day, badge = con.execute("SELECT start_time::DATE::VARCHAR, average_badge FROM matches").fetchone()
+    if not badge:  # partie privée ou tournoi : la probabilité de départ ne vaut rien, on part de 50 %
+        model = {**model, "neutral_start": True}
     run_wpa(con, model, [day], verbose=False)
 
     rows = [(b, t, kill["killer"], a, kill["damage"][a], kill["heal"][a], kill["cc"][a], kill["fight_len"])
@@ -612,12 +614,16 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Revue d'une partie de Deadlock (page HTML autonome).")
     parser.add_argument("match_id", type=int)
     parser.add_argument("--joueur", help="héros ou emplacement du joueur sélectionné à l'ouverture")
+    parser.add_argument("--noms", nargs=2, metavar=("EQUIPE", "ADVERSAIRE"),
+                        help="noms des équipes, celle du joueur choisi par --joueur en premier")
     parser.add_argument("--compte", type=int, help="identifiant de compte du joueur (non écrit dans la page)")
     parser.add_argument("--anonyme", action="store_true", help="sans numéro de partie ni date")
     parser.add_argument("--sortie", type=Path, help="fichier HTML (défaut : data/reviews/<match_id>.html)")
     parser.add_argument("--ouvrir", action="store_true", help="ouvrir la page dans le navigateur")
     parser.add_argument("--sans-demo", action="store_true", help="ne pas télécharger la démo (métadonnées seules)")
     args = parser.parse_args()
+    if args.noms and args.joueur is None and args.compte is None:
+        parser.error("--noms demande --joueur ou --compte, pour savoir quelle équipe porte le premier nom")
 
     start = time.monotonic()
     mi = fetch_metadata(args.match_id)
@@ -629,6 +635,9 @@ def main() -> None:
     demo = demo_events(args.match_id, not args.sans_demo)
     data = page_data(con, mi, args.anonyme, demo)
     data["selected"] = choose_player(con, mi, args.joueur, args.compte)
+    if args.noms:
+        mine = next(p["team"] for p in data["players"] if p["slot"] == data["selected"])
+        data["team_names"] = args.noms if mine == 0 else args.noms[::-1]
     out = args.sortie or review_dir() / f"{args.match_id}.html"
     write_page(data, out)
     print(f"Revue : {out} ({time.monotonic() - start:.1f} s)")

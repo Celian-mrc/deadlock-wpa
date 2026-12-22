@@ -33,6 +33,7 @@ from datetime import datetime, timezone
 
 import duckdb
 import joblib
+import numpy as np
 import pandas as pd
 
 from build_tables import DB_PATH, build_states
@@ -310,7 +311,24 @@ def compute_probabilities(con, model: dict, chunk: int = 4000) -> pd.DataFrame:
         raw = predict_symmetric(lambda Z: pipe.predict_proba(with_time_interactions(Z[cols]))[:, 1], X)
         wp = (iso.predict(raw) + 1 - iso.predict(1 - raw)) / 2
         out.append(pd.DataFrame({"match_id": states["match_id"].to_numpy(), "t": states["t"].to_numpy(), "wp": wp}))
-    return pd.concat(out, ignore_index=True)
+    wp = pd.concat(out, ignore_index=True)
+    return neutral_start(wp) if model.get("neutral_start") else wp
+
+
+def neutral_start(wp: pd.DataFrame) -> pd.DataFrame:
+    """Retire l'avis du modèle sur le draft : chaque match part de 50 %, et sa courbe est décalée d'autant (en logit).
+
+    Sert aux parties sans rang. Sur 216 parties privées entre habitués (décembre 2026), la probabilité de départ ne
+    prédit pas mieux que le hasard (log loss 0,693), et la retirer ne change pas la suite de façon mesurable
+    (+0,020 ± 0,030 à 10 minutes, −0,007 ± 0,027 à 20 minutes)."""
+    eps = 1e-6
+    p = wp["wp"].clip(eps, 1 - eps)
+    logit = np.log(p / (1 - p))
+    start = wp["match_id"].map(logit[wp["t"] == 0].groupby(wp["match_id"]).first())
+    if start.isna().any():
+        raise SystemExit("Départ neutre impossible : un match n'a pas d'état à t = 0.")
+    out = 1 / (1 + np.exp(start - logit))
+    return wp.assign(wp=out.where((wp["wp"] > 0) & (wp["wp"] < 1), wp["wp"]))
 
 
 def biggest_comeback(con) -> tuple[int, float, int]:
