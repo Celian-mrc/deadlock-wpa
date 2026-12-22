@@ -312,22 +312,24 @@ def compute_probabilities(con, model: dict, chunk: int = 4000) -> pd.DataFrame:
         wp = (iso.predict(raw) + 1 - iso.predict(1 - raw)) / 2
         out.append(pd.DataFrame({"match_id": states["match_id"].to_numpy(), "t": states["t"].to_numpy(), "wp": wp}))
     wp = pd.concat(out, ignore_index=True)
-    return neutral_start(wp) if model.get("neutral_start") else wp
+    return soften_start(wp) if model.get("soften_start") else wp
 
 
-def neutral_start(wp: pd.DataFrame) -> pd.DataFrame:
-    """Retire l'avis du modèle sur le draft : chaque match part de 50 %, et sa courbe est décalée d'autant (en logit).
+START_KEPT = 0.5  # part de l'avis de départ gardée pour une partie sans rang (scripts/match_review.py)
 
-    Sert aux parties sans rang. Sur 216 parties privées entre habitués (décembre 2026), la probabilité de départ ne
-    prédit pas mieux que le hasard (log loss 0,693), et la retirer ne change pas la suite de façon mesurable
-    (+0,020 ± 0,030 à 10 minutes, −0,007 ± 0,027 à 20 minutes)."""
+
+def soften_start(wp: pd.DataFrame, kept: float = START_KEPT) -> pd.DataFrame:
+    """Réduit l'avis du modèle sur le draft (en logit), et décale toute la courbe d'autant.
+
+    Sert aux parties sans rang. Sur 853 parties privées entre habitués (décembre 2026), cet avis prédit le vainqueur,
+    mais deux fois moins fort qu'annoncé : pente de calibration 0,54 (intervalle à 95 % : 0,29 à 0,80)."""
     eps = 1e-6
     p = wp["wp"].clip(eps, 1 - eps)
     logit = np.log(p / (1 - p))
     start = wp["match_id"].map(logit[wp["t"] == 0].groupby(wp["match_id"]).first())
     if start.isna().any():
-        raise SystemExit("Départ neutre impossible : un match n'a pas d'état à t = 0.")
-    out = 1 / (1 + np.exp(start - logit))
+        raise SystemExit("Départ réduit impossible : un match n'a pas d'état à t = 0.")
+    out = 1 / (1 + np.exp((1 - kept) * start - logit))
     return wp.assign(wp=out.where((wp["wp"] > 0) & (wp["wp"] < 1), wp["wp"]))
 
 

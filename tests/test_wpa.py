@@ -141,10 +141,10 @@ def test_assistances_partagent_le_credit_du_kill(con):
     assert totals["Team0"] == pytest.approx(0.5, abs=1e-9)
 
 
-def test_neutral_start():
-    # Chaque match part de 50 %, l'ordre des probabilités et les certitudes (0 et 1) ne changent pas.
+def test_soften_start():
+    # L'avis de départ est réduit de moitié en logit ou retiré ; les certitudes (0 et 1) ne changent pas.
     import pandas as pd
-    from compute_wpa import neutral_start
+    from compute_wpa import soften_start
     wp = pd.DataFrame({"match_id": [1, 1, 1, 2, 2], "t": [0, 60, 120, 0, 60], "wp": [0.8, 0.5, 1.0, 0.3, 0.3]})
-    out = neutral_start(wp)["wp"].round(6).tolist()
-    assert out == [0.5, 0.2, 1.0, 0.5, 0.5]
+    assert soften_start(wp, kept=0)["wp"].round(6).tolist() == [0.5, 0.2, 1.0, 0.5, 0.5]
+    assert soften_start(wp)["wp"].round(6).tolist()[:3] == [0.666667, 0.333333, 1.0]  # cotes 4 -> 2 et 1 -> 1/2

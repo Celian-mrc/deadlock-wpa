@@ -186,8 +186,8 @@ def compute_review_tables(con, mi: dict, model: dict) -> None:
     """Tables wpa_* (règle du projet), puis review_kill_shares et review_credits (partage selon la contribution),
     et review_wp : la probabilité de Team0 tous les CURVE_STEP_S et à chaque instant d'événement."""
     day, badge = con.execute("SELECT start_time::DATE::VARCHAR, average_badge FROM matches").fetchone()
-    if not badge:  # partie privée ou tournoi : la probabilité de départ ne vaut rien, on part de 50 %
-        model = {**model, "neutral_start": True}
+    if not badge:  # partie privée ou tournoi : l'avis de départ y est deux fois trop fort
+        model = {**model, "soften_start": True}
     run_wpa(con, model, [day], verbose=False)
 
     rows = [(b, t, kill["killer"], a, kill["damage"][a], kill["heal"][a], kill["cc"][a], kill["fight_len"])
