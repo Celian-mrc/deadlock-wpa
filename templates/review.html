@@ -185,6 +185,7 @@ select { font: inherit; color: inherit; background: var(--card); border: 1px sol
 #detail .sub { color: var(--ink-2); margin: 8px 0 4px; }
 #detail .feedline { display: flex; align-items: center; gap: 8px; padding: 4px 0; }
 #detail .feedline .val { margin-left: auto; }
+.scroll-x { overflow-x: auto; }
 #detail table { border-collapse: collapse; width: 100%; margin-top: 8px; }
 #detail th, #detail td { text-align: right; padding: 4px 8px; border-bottom: 1px solid var(--line); }
 #detail th:first-child, #detail td:first-child { text-align: left; }
@@ -367,11 +368,15 @@ select { font: inherit; color: inherit; background: var(--card); border: 1px sol
 .method strong { color: var(--ink-2); font-weight: 500; }
 @media (max-width: 1100px) {
   main { padding: 24px 16px; }
-  .layout, .state, .lower, .roster, .moments, .report, .aim, .focus-cols, .coach, .notes-cols, .macro-cols { grid-template-columns: 1fr; }
+  .layout, .state, .lower, .roster, .moments, .report, .aim, .focus-cols, .coach, .notes-cols, .macro-cols { grid-template-columns: minmax(0, 1fr); }
   .tl { grid-template-columns: 112px minmax(0, 1fr); }
   .tl .nums { display: none; }
   .stats { grid-template-columns: repeat(2, 1fr); }
   .stat.hero { grid-column: 1 / -1; }
+}
+@media (max-width: 600px) {
+  .roster-list { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  div:has(> #speed) { flex-wrap: wrap; }
 }
 </style>
 </head>
@@ -409,6 +414,7 @@ select { font: inherit; color: inherit; background: var(--card); border: 1px sol
     <button type="button" id="theme" aria-label="Switch between light and dark theme"><svg class="ic"><use href="#i-theme"/></svg></button>
   </div>
 
+  <p class="muted" id="unranked" style="margin:0 0 16px" hidden>This match has no rank. The win probability model and the reference values come from ranked matches, so read them as indicative for organized play.</p>
   <div class="roster" id="roster"></div>
 
   <section class="card stack" id="coach-card">
@@ -464,7 +470,7 @@ select { font: inherit; color: inherit; background: var(--card); border: 1px sol
     <div class="macro-cols">
       <div><h4 class="sub-h">Rifts and Mid-Boss</h4><div id="neutral"></div>
         <h4 class="sub-h" style="margin-top:24px">Ganks before 10:00 <span class="muted">fights in a lane joined by a hero from another lane</span></h4><div id="ganks"></div></div>
-      <div><h4 class="sub-h">Economy <span class="muted">souls compared with the same hero at this rank</span></h4><div style="overflow-x:auto"><table class="econ" id="economy"></table></div></div>
+      <div><h4 class="sub-h">Economy <span class="muted">souls compared with the same hero <span id="economy-ref"></span></span></h4><div style="overflow-x:auto"><table class="econ" id="economy"></table></div></div>
     </div>
   </section>
 
@@ -575,6 +581,10 @@ const DATA = /*__REVIEW_DATA__*/null;
   const KILL_BY_EVENT = Object.fromEntries(M.kills.map((k, i) => [k.event_id, i]).filter(([e]) => e != null));
   const FIGHT_BY_ID = Object.fromEntries(M.fights.map((f) => [f.id, f]));
 
+  // Without a rank (private lobby, tournament), farm references are those of all ranks.
+  const AT_RANK = DATA.match.rank ? "at this rank" : "in ranked matches";
+  $("economy-ref").textContent = AT_RANK;
+  $("unranked").hidden = !!DATA.match.rank;
   const state = { slot: null, mode: "wp", t: 0, playing: false, focus: null, feed: "all", view: null, playUntil: null, replaySpeed: null };
 
   // Default player: the highest contribution.
@@ -1473,7 +1483,7 @@ const DATA = /*__REVIEW_DATA__*/null;
         prevTeam = P[s].team; first = false;
         table.append(tr);
       }
-      right.append(table, el("div", { class: "muted", style: "font-size:12px;margin-top:8px",
+      right.append(el("div", { class: "scroll-x" }, [table]), el("div", { class: "muted", style: "font-size:12px;margin-top:8px",
         text: "Bullets hit: bullets that hit a hero, out of an estimate of the bullets fired (magazine level in the replay, scaled to Valve's shot count). Abilities hit: casts that hit at least one opponent, for abilities made to hit one. Ultimate: used during the fight, ready but not used, or on cooldown the whole fight" }));
     } else {
       right.append(el("div", { class: "sub", text: "Fight details need the match replay" }));
@@ -1533,7 +1543,7 @@ const DATA = /*__REVIEW_DATA__*/null;
           table.append(el("tr", {}, [el("td", {}, el("span", { class: "who" }, [heroIcon(slot), hero(slot) + (slot === k.killer ? " (killer)" : "")])), el("td", { class: "num", text: pct(share, 0) }),
             el("td", { class: "num", text: fmtInt(damage) }), el("td", { class: "num", text: fmtInt(heal) }), el("td", { class: "num", text: cc.toLocaleString(LOCALE) })]));
         }
-        box.append(table);
+        box.append(el("div", { class: "scroll-x" }, [table]));
       }
       if (k.fight && FIGHT_BY_ID[k.fight] && FIGHT_BY_ID[k.fight].kills.length >= 2) box.append(fightButton(FIGHT_BY_ID[k.fight]));
     } else if (f.type === "highlight") {
@@ -1703,8 +1713,8 @@ const DATA = /*__REVIEW_DATA__*/null;
     saves: (q) => q.count > 1 ? `Saved allies ${q.count} times; the closest call: ${hero(q.target)}, ${pct(q.risk, 0)} risk of dying`
       : `Saved ${hero(q.target)}, who had a ${pct(q.risk, 0)} risk of dying within 10 s`,
     ganks_won: (q) => `${q.count} of ${plural(q.total, "gank", "ganks")} before 10:00 won, ${plural(q.kills, "kill", "kills")}`,
-    farm_high: (q) => `${fmtInt(q.souls)} souls at ${q.minute} minutes, ${pct(q.ratio, 0)} above the median for this hero at this rank (${fmtInt(q.median)})`,
-    farm_low: (q) => `${fmtInt(q.souls)} souls at ${q.minute} minutes, ${pct(-q.ratio, 0)} below the median for this hero at this rank (${fmtInt(q.median)})`,
+    farm_high: (q) => `${fmtInt(q.souls)} souls at ${q.minute} minutes, ${pct(q.ratio, 0)} above the median for this hero ${AT_RANK} (${fmtInt(q.median)})`,
+    farm_low: (q) => `${fmtInt(q.souls)} souls at ${q.minute} minutes, ${pct(-q.ratio, 0)} below the median for this hero ${AT_RANK} (${fmtInt(q.median)})`,
     spike_early: (q) => `First tier 4 item at ${mmss(q.t)}, ${dur(q.median - q.t)} earlier than usual for this hero`,
     spike_late: (q) => `First tier 4 item at ${mmss(q.t)}, ${dur(q.t - q.median)} later than usual for this hero`,
     souls_lost: (q) => `${fmtInt(q.lost)} souls lost on death, ${pct(q.lost / q.net_worth, 0)} of the final net worth`,
@@ -1813,7 +1823,7 @@ const DATA = /*__REVIEW_DATA__*/null;
       farm.sort((a, b) => b[1] - a[1]);
       const [hi, lo] = [farm[0], farm[farm.length - 1]];
       const pc = (v) => `${v >= 0 ? "+" : "\u2212"}${Math.abs(Math.round(100 * v))}%`;
-      items.push(["urn", `Farm against the same hero at this rank: ${hi[0].hero} the best (${pc(hi[1])}), ${lo[0].hero} the lowest (${pc(lo[1])}).`]);
+      items.push(["urn", `Farm against the same hero ${AT_RANK}: ${hi[0].hero} the best (${pc(hi[1])}), ${lo[0].hero} the lowest (${pc(lo[1])}).`]);
     }
     const absent = DATA.players.filter((p) => p.team === me).map((p) => [p, X_.attendance[String(p.slot)]])
       .filter(([, a]) => a && a.fights >= 3 && a.away / a.fights >= 0.5).sort((a, b) => b[1].away - a[1].away);
@@ -1933,7 +1943,7 @@ const DATA = /*__REVIEW_DATA__*/null;
         if (!f) return el("td", { text: "—" });
         const ratio = f.souls / f.median - 1;  // same thresholds as the coach notes (docs/etude-notes.md)
         const cls = ratio <= -0.12 ? "lowv" : ratio >= 0.2 ? "highv" : null;
-        return el("td", { class: cls, title: `${p.hero} at this rank: median ${fmtInt(f.median)}, middle half ${fmtInt(f.q1)} to ${fmtInt(f.q3)}` },
+        return el("td", { class: cls, title: `${p.hero} ${AT_RANK}: median ${fmtInt(f.median)}, middle half ${fmtInt(f.q1)} to ${fmtInt(f.q3)}` },
           [fmtInt(f.souls), el("small", { text: `${f.souls >= f.median ? "+" : "\u2212"}${Math.abs(Math.round(100 * (f.souls / f.median - 1)))}%` })]);
       };
       const src = Object.entries(e.sources).sort((x, y) => y[1] - x[1]);
@@ -1943,7 +1953,7 @@ const DATA = /*__REVIEW_DATA__*/null;
       let t4 = el("td", { text: "—" });
       if (e.first_t4 != null) {
         const diff = e.ref_t4 != null ? e.first_t4 - e.ref_t4 : null;
-        t4 = el("td", { class: diff == null ? null : diff <= -300 ? "highv" : diff >= 300 ? "lowv" : null, title: e.ref_t4 != null ? `Usual for ${p.hero} at this rank: ${mmss(e.ref_t4)}` : null },
+        t4 = el("td", { class: diff == null ? null : diff <= -300 ? "highv" : diff >= 300 ? "lowv" : null, title: e.ref_t4 != null ? `Usual for ${p.hero} ${AT_RANK}: ${mmss(e.ref_t4)}` : null },
           [mmss(e.first_t4), diff == null ? null : el("small", { text: `${diff <= 0 ? "\u2212" : "+"}${dur(diff)}` })]);
       }
       table.append(el("tr", { class: i === 6 ? "sep" : null }, [
