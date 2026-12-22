@@ -451,6 +451,26 @@ def demo_problem(demo: dict, mi: dict) -> str | None:
     return None
 
 
+def match_moments(con, mi: dict, world: dict, lanes: list[dict], demo: dict | None = None, shots: dict | None = None,
+                  weapon_ids=frozenset(), offensive=frozenset()) -> dict:
+    """Combats, kills et structures de la partie avec leur effet sur la probabilité (review_moments.build)."""
+    team_of = "SELECT player_slot, team, hero_id FROM players ORDER BY team, player_slot"
+    return review_moments.build(
+        [{"slot": s, "team": int(t[-1]), "hero_id": h} for s, t, h in con.execute(team_of).fetchall()],
+        con.execute("SELECT t, victim_slot, killer_slot, death_duration_s FROM deaths ORDER BY t").fetchall(),
+        [(e, t, k, d0, ls, c, int(lt[-1]) if lt else None) for e, t, k, d0, ls, c, lt in con.execute("""
+            SELECT event_id, t, kind, d0, loser_slot, category, loser_team FROM wpa_event_values""").fetchall()],
+        [(o, c, int(w[-1]), t) for o, c, w, t in con.execute("""
+            SELECT objective, category, owner_team, destroyed_time_s FROM objectives
+            WHERE destroyed_time_s IS NOT NULL AND owner_team IN ('Team0', 'Team1')""").fetchall()],
+        world, demo, lanes, shots or {}, weapon_ids=weapon_ids, offensive=offensive,
+        bosses=[(t, int(k[-1])) for t, k in con.execute(
+            "SELECT t, team_killed FROM mid_boss WHERE team_killed IS NOT NULL ORDER BY t").fetchall()],
+        risk=death_risk() if demo else None,
+        souls={q["player_slot"]: [(r["time_stamp_s"], r.get("net_worth") or 0) for r in q.get("stats") or []] for q in mi["players"]},
+        weights=fight_model.load_weights())
+
+
 def page_data(con, mi: dict, anonymous: bool, demo: dict | None = None) -> dict:
     if demo and (why := demo_problem(demo, mi)):
         print(f"Démo ignorée : {why}.")
@@ -535,22 +555,10 @@ def page_data(con, mi: dict, anonymous: bool, demo: dict | None = None) -> dict:
     map_info = load_map_assets()
     radius = map_info["radius"] if map_info else MAP_RADIUS
     world = world_paths(mi, int(match[2]))
-    loser_events = con.execute("""
-        SELECT event_id, t, kind, d0, loser_slot, category, loser_team FROM wpa_event_values""").fetchall()
     catalog = item_catalog()
     precision, offensive = hero_references()
-    moments = review_moments.build(
-        [{"slot": p["slot"], "team": p["team"], "hero_id": p["hero_id"]} for p in players],
-        [tuple(d) for d in deaths],
-        [(e, t, k, d0, ls, c, int(lt[-1]) if lt else None) for e, t, k, d0, ls, c, lt in loser_events],
-        [(o, c, int(w[-1]), t) for o, c, w, t in con.execute("""
-            SELECT objective, category, owner_team, destroyed_time_s FROM objectives
-            WHERE destroyed_time_s IS NOT NULL AND owner_team IN ('Team0', 'Team1')""").fetchall()],
-        world, demo, (map_info or {}).get("lanes") or [], shot_stats(mi),
-        weapon_ids={i for i, x in catalog.items() if x.get("type") == "weapon"}, offensive=offensive,
-        bosses=[(t, k) for t, _, k, _ in bosses if k is not None], risk=death_risk() if demo else None,
-        souls={q["player_slot"]: [(r["time_stamp_s"], r.get("net_worth") or 0) for r in q.get("stats") or []] for q in mi["players"]},
-        weights=fight_model.load_weights())
+    moments = match_moments(con, mi, world, (map_info or {}).get("lanes") or [], demo, shot_stats(mi),
+                            {i for i, x in catalog.items() if x.get("type") == "weapon"}, offensive)
     for k in moments["kills"]:  # positions de la page : grille de la minicarte
         if k["x"] is not None:
             px, py = to_map(k["x"], k["y"], radius)
