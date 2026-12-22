@@ -123,7 +123,10 @@ select { font: inherit; color: inherit; background: var(--card); border: 1px sol
 .odds { width: 100%; font-size: 13px; }
 .odds-top { display: flex; gap: 8px; align-items: baseline; margin-bottom: 4px; }
 .odds-top strong { font-size: 20px; line-height: 28px; font-weight: 500; }
-.odds-row { display: grid; grid-template-columns: 76px minmax(0, 1fr) auto; gap: 8px; padding: 4px 0; border-top: 1px solid var(--line); }
+.odds-row { display: grid; grid-template-columns: 104px minmax(0, 1fr) auto; gap: 8px; padding: 4px 0; border-top: 1px solid var(--line); }
+.odds-chart { width: 100%; height: auto; display: block; touch-action: pan-y; }
+.odds-chart text { font: 11px var(--mono); fill: var(--ink-3); }
+.odds-read { font-size: 13px; margin: 4px 0 8px; min-height: 20px; }
 .odds-row .num { font-family: var(--mono); white-space: nowrap; }
 .rv button { margin-top: auto; }
 .chart-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px 16px; flex-wrap: wrap; }
@@ -517,6 +520,10 @@ select { font: inherit; color: inherit; background: var(--card); border: 1px sol
       <p class="muted" id="fight-record" style="font-size:13px;margin:16px 0 0"></p>
     </section>
     <section class="card stack">
+      <div class="head"><h2>What worked</h2><span class="muted" id="good-note"></span></div>
+      <div class="rvs" id="good-points"></div>
+    </section>
+    <section class="card stack">
       <div class="head"><h2>Key moments</h2><span class="muted">Fights and objectives that moved win probability most</span></div>
       <div class="mcards" id="team-moments"></div>
     </section>
@@ -614,8 +621,9 @@ select { font: inherit; color: inherit; background: var(--card); border: 1px sol
     <summary>Method and limits</summary>
     <p><strong>Method.</strong> Win probability comes from the Deadlock WPA model: draft, ranks and game state, including each hero's souls. In a private match, two things change, both tuned on 853 private matches between regulars. The draft counts for half, because it predicts the winner about half as strongly as the model claims. The gap between the teams' average ranks is added when at least four ranks per team are known, up to one full rank, and fades as the match goes on. At 0:00 this picked the winner in 67% of those matches, against 56% with the draft alone. Items are not part of it; their value is measured separately, in the purchases list. The model is evaluated at the start, then just before and just after each timed event, and the change at an event is credited to it. A kill's change is shared between the killer and their teammates by their part in the fatal fight: damage, healing and crowd control, rebuilt second by second from Valve's match metadata. A destroyed structure is shared by objective damage.</p>
     <p><strong>Moments.</strong> A fight groups kills that follow each other within 15 seconds and 4,000 units; its value is the sum of their changes. <span id="method-demo"></span> A death is called isolated when no living ally is within 3,000 units; the assist range is about 2,300. A death is ahead of the wave when it happens in a lane, at least 1,500 units past the most advanced trooper of the hero's own wave, on the enemy half of the map (match replay). An objective counts as lost after a death when the opponents take it within 30 seconds, while the hero is still dead. <span id="method-saves"></span></p>
-    <p><strong>Fights.</strong> The odds of winning a fight come from a second model, learned on 61,835 fights with at least two deaths in 3,967 ranked matches (docs/etude-combats.md). Ten seconds before the first death it reads the players within 1,500 units (on the spot) and 5,000 units (nearby), their average health, both teams' souls and, with the replay, the ults ready. On matches it had not seen it picked the winner of 70% of decided fights, and 72% on private matches. The points next to each factor are its share of the gap to 50%. They describe what usually goes with winning fights, not the cause of this one, and the model does not know heroes, items or terrain.</p>
-    <p><strong>What is a model and what is a rule.</strong> Two models give the odds: win probability for the match, and the fight model. Everything else is counted from the match data with fixed rules: when a fight starts and ends, who is on the spot, and which moments are listed. The three things to review are the losses that cost the most win probability. No text on this page is written by a person or a chatbot for this match.</p>
+    <p><strong>Fights.</strong> The odds of a fight come from a second model, learned on 61,825 fights with at least two deaths in 3,967 ranked matches (docs/etude-combats.md). Each second it reads the players within 1,500 units (on the spot) and 5,000 units (nearby), how far they are, their health, souls, items, accuracy so far, heroes and, with the replay, the ults ready. On matches it had not seen it picked the winner of 71% of decided fights 10 s before the first death and 64% 30 s before; on private matches, 73% and 68%. The points next to each factor are its share of the gap to 50%. They describe what usually goes with winning fights, not the cause of this one. Accuracy during the fight is shown next to each player's usual rate and does not enter the odds: a team also shoots better when a fight goes well.</p>
+    <p><strong>Mid-Boss and structures.</strong> Two smaller models (docs/etude-objectifs.md) say who was about to take Mid-Boss 30 s before it died (right for 96% of ranked matches, 91% of private ones) and how likely an attacked structure was to fall within 30 s. &ldquo;With one more defender&rdquo; describes similar situations that had one, not a promise. The structure's health and the creep wave are not in the data.</p>
+    <p><strong>What is a model and what is a rule.</strong> Models give the odds and what they are made of. Everything else is counted from the match data with fixed rules: when a fight starts and ends, who is on the spot, and which moments are listed. The three things to review are the losses that cost the most win probability; what worked is the win probability gained, weighted by how low the odds had been. No text on this page is written by a person or a chatbot for this match.</p>
     <p><strong>Aim.</strong> Accuracy, shots that hit a hero and headshots come from Valve's counters and are compared with the median of the same hero over 3,967 ranked matches. In a fight, bullets on heroes come from the replay, matched to Valve's total for each player, and bullets fired are estimated from the magazine level recorded in the replay. An ability counts as landed when the cast touches at least one opponent; only the ultimate and abilities that damage heroes in most matches count, and traps or summons whose effect comes later are left out.</p>
     <p><strong>Coach summary and macro.</strong> Phases are fixed: laning to 10 minutes, mid game to 25, late game after. The game turns in the five minutes where the winner gained the most win probability. Starting lanes are the ones played from 0:30 to 4:00, which can differ from the lanes the game assigned. Lanes at 10 minutes compare the souls of each lane's starting players. Farm and first tier 4 item are compared with the same hero in ranked matches of the same average rank (362,098 matches); souls by source, souls lost on death and statue buffs come from Valve's counters. Lane control is, for each minute, where the waves met: the midpoint between the most advanced troopers of each team, from the match replay; a wave past a Guardian is shown darker. A gank is a fight in a lane before 10 minutes joined by at least one hero from another lane, from the starting lanes; a fight with no kill is not seen. A lane is the band within 1,000 units of its zipline: 47 of the 51 neutral camps fall outside it, and laners stay inside it 87 % of the time early on. Each cell of a hero's row is the zone where they spent most of that minute; the percentages are shares of the whole match, from a position every 3 seconds, so short trips count. The jungle is split by the half of the map it lies in, and the centre counts with the blue lane, which crosses it. Notes flag clear gaps only. Without the replay, thresholds were set on 23,844 players of 1,987 ranked matches so that each note fires for about one player in ten (docs/etude-notes.md): accuracy 8 points from the hero median, farm 20 % above or 12 % below the hero median at this rank, first tier 4 item 5 minutes early or late, dead 18 % of the match, three isolated deaths making 40 % of deaths, three deaths followed by a lost objective, souls lost on death over 8 % of net worth, a lane 2,500 souls behind or ahead at 10 minutes, a triple kill, two ganks won, present at 80 % of team fights. Being away from team fights is shown but not flagged: those players' teams win as often as predicted. With the replay, thresholds were set the same way on 720 players of 60 matches whose replay was read: an ultimate that hits 3 heroes and leads to 2 of them dying; the ultimate ready from the start but not used in two lost team fights (3 deaths or more); three deaths with the ultimate ready, 1.5 more than usual for this hero; two deaths ahead of the wave; every save. Ability hit rates and ultimates that hit nobody are shown but not flagged: in those matches they said nothing about the result. Notes are leads for a review, not verdicts.</p>
     <p><strong>Limits.</strong> The economy is only known at Valve's snapshots, every 3 to 5 minutes. Shields given to allies and saves are not credited. WPA measures an association, not a causal effect. <span id="generated"></span></p>
@@ -847,58 +855,126 @@ const DATA = /*__REVIEW_DATA__*/null;
   // --- Three things to review ---------------------------------------------------------------------------
   // What cost the team most win probability, with what the data shows just before and the question it raises.
   function list(names) { return names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`; }
-  // Fight model, seen from the player's team: odds before and after the first death, and what each factor adds or takes away.
+  // Models, seen from the player's team: odds before and after the first death, second by second, and what each factor adds.
+  const FACTOR_NAMES = { players: "Players", spacing: "Distance", health: "Health", souls: "Souls and items", aim: "Accuracy so far", heroes: "Heroes", ults: "Ults ready", alive: "Players alive", deaths: "Deaths" };
+  const flip = (p) => (team() === 0 ? p : 1 - p);
+  const forMe = (shares) => Object.entries(shares).map(([key, v]) => ({ key, name: FACTOR_NAMES[key], value: team() === 0 ? v : -v }));
   function fightOdds(f) {
     const m = f.model;
     if (!m) return null;
-    const me = team(), them = 1 - me, sign = me === 0 ? 1 : -1, side = (v) => (me === 0 ? v : 1 - v);
-    const text = {
-      players: ["Players", `${m.close[me]} against ${m.close[them]} on the spot, ${m.near[me]} against ${m.near[them]} nearby`],
-      health: ["Health", `${pct(m.health[me], 0)} on average against ${pct(m.health[them], 0)}`],
-      souls: ["Souls", `${compact(m.souls[me])} against ${compact(m.souls[them])} at Valve's last count`],
-      ults: ["Ults ready", m.ults ? `${m.ults[me]} against ${m.ults[them]}` : ""] };
-    const factors = Object.entries(m.shares).map(([k, v]) => ({ key: k, name: text[k][0], detail: text[k][1], value: sign * v }));
-    return { before: side(m.before), after: side(m.after), there: [m.there[me].length, m.there[them].length], factors };
+    const me = team(), them = 1 - me, aim = (v) => `${v < 0 ? "−" : "+"}${Math.abs(100 * v).toFixed(0)}`;
+    const text = { players: `${m.close[me]} against ${m.close[them]} on the spot, ${m.near[me]} against ${m.near[them]} nearby`,
+      spacing: `${compact(1000 * m.spread[me])} units from the fight on average against ${compact(1000 * m.spread[them])}`,
+      health: `${pct(m.health[me], 0)} on average against ${pct(m.health[them], 0)}`,
+      souls: `${compact(m.invest[me])} against ${compact(m.invest[them])} in items; ${compact(m.souls[me])} against ${compact(m.souls[them])} souls at Valve's last count`,
+      aim: `${aim(m.aim[me])} pts against ${aim(m.aim[them])}, compared with what is usual for each hero`,
+      heroes: "How often these heroes win fights in an even situation", ults: m.ults ? `${m.ults[me]} against ${m.ults[them]}` : "" };
+    return { before: flip(m.before), after: flip(m.after), there: [m.there[me].length, m.there[them].length],
+      factors: forMe(m.shares).map((x) => ({ ...x, detail: text[x.key] })) };
   }
-  const LOST_TITLES = { players: "Fight lost short of players", health: "Fight lost with less health", souls: "Fight lost behind in souls", ults: "Fight lost with fewer ults" };
+  // The stretch before the first death where the odds moved most, and who came or left at that time.
+  function turnText(f) {
+    const t = f.model && f.model.turn;
+    if (!t) return "";
+    const [a, b] = t.p.map(flip);
+    if (Math.abs(b - a) < 0.08) return "";
+    const me = team(), who = (slots, verb) => (slots.length ? `${list(slots.map(hero))} ${verb}` : "");
+    const moves = [who(t.joined[1 - me], "came for them"), who(t.joined[me], "came for us"), who(t.left[me], "left"), who(t.left[1 - me], "left their side")].filter(Boolean);
+    const why = forMe(t.shares).filter((x) => x.value * (b - a) > 0 && Math.abs(x.value) >= 0.03).sort((x, y) => Math.abs(y.value) - Math.abs(x.value)).slice(0, 2);
+    return `Odds went from ${pct(a, 0)} to ${pct(b, 0)} between ${mmss(t.from)} and ${mmss(t.to)}`
+      + (moves.length ? `: ${moves.join("; ")}` : "") + (why.length ? ` (${why.map((x) => `${x.name.toLowerCase()} ${pts(x.value)}`).join(", ")})` : "") + ".";
+  }
+  // Bullets on heroes during the fight, against each player's own rate in the other fights.
+  function shootingText(f) {
+    const s = f.model && f.model.shooting;
+    if (!s) return "";
+    const one = (k) => `${pct(s[k][1] / s[k][0], 0)} of bullets hit a hero, ${pct(s[k][2] / s[k][0], 0)} usually`;
+    return `${ours()}: ${one(team())}. ${theirs()}: ${one(1 - team())}.`;
+  }
+  const LOST_TITLES = { players: "Fight lost short of players", spacing: "Fight lost too far apart", health: "Fight lost with less health", souls: "Fight lost behind in souls", aim: "Fight lost with worse accuracy", heroes: "Fight lost with the weaker heroes", ults: "Fight lost with fewer ults" };
+  const EVEN = 0.05;  // within 5 points of 50%, a fight is called even
   function lateArrivals(f) {
     const mine = (f.joined || []).filter(([s]) => P[s] && P[s].team === team() && f.model && s !== M.kills[f.kills[0]].victim);
     return mine.length ? `${list(mine.map(([s, d]) => `${hero(s)} ${d} s`))} after it.` : "";
   }
-  function lostFightPoint(f) {
+  function fightPoint(f, won) {
     const me = team(), them = 1 - me, o = fightOdds(f), first = M.kills[f.kills[0]];
     const p = { type: "fight", ref: f, t: f.start, cost: forTeam(f.d0), button: "See the fight" };
-    const score = `${f.deaths[them]}–${f.deaths[me]}`;
-    if (!o) return { ...p, title: "Fight lost", facts: `Lost ${score}.` };
+    const score = won ? `Won ${f.deaths[them]}–${f.deaths[me]}.` : `Lost ${f.deaths[them]}–${f.deaths[me]}.`;
+    if (!o) return { ...p, title: won ? "Fight won" : "Fight lost", facts: score };
     const worst = [...o.factors].sort((a, b) => a.value - b.value)[0];
-    const title = o.before >= 0.55 ? "Favoured fight lost" : worst && worst.value <= -0.03 ? LOST_TITLES[worst.key] : "Even fight lost";
+    const even = Math.abs(o.before - 0.5) <= EVEN;
+    const low = Math.min(...f.model.curve.map(flip)), at = f.model.start + f.model.curve.map(flip).indexOf(low);
+    const title = won ? (low < 0.5 - EVEN ? `Fight turned around from ${pct(low, 0)}` : even ? "Even fight won" : "Favoured fight won")
+      : even ? "Even fight lost" : o.before > 0.5 ? "Favoured fight lost" : LOST_TITLES[worst.key];
     const late = lateArrivals(f);
-    return { ...p, title, odds: o,
-      facts: `${o.there[0]} against ${o.there[1]} on the spot when ${first && P[first.victim] ? hero(first.victim) : "the first hero"} died. Lost ${score}.${late ? ` Joined late: ${late}` : ""}` };
+    return { ...p, title, odds: o, turn: won && low < 0.5 - EVEN ? `Odds were at their lowest at ${mmss(at)}.` : turnText(f), surprise: 1 - low,
+      facts: `${o.there[0]} against ${o.there[1]} on the spot when ${first && P[first.victim] ? hero(first.victim) : "the first hero"} died. ${score}${late ? ` Joined late: ${late}` : ""}` };
   }
-  function oddsBlock(o) {
+  function factorRows(factors) {
     const cell = (v) => el("span", { class: `num ${v > 0.0005 ? "ally-ink" : v < -0.0005 ? "enemy-ink" : "muted"}`, text: pts(v) });
+    return [...factors].sort((a, b) => Math.abs(b.value) - Math.abs(a.value)).map((x) => el("div", { class: "odds-row" }, [el("span", { text: x.name }), el("span", { class: "muted", text: x.detail || "" }), cell(x.value)]));
+  }
+  function oddsBlock(o, most = 99) {
     return el("div", { class: "odds" }, [
       el("div", { class: "odds-top" }, [el("strong", { text: pct(o.before, 0) }), el("span", { text: `to win the fight 10 s before the first death, ${pct(o.after, 0)} right after it` })]),
-      ...[...o.factors].sort((a, b) => Math.abs(b.value) - Math.abs(a.value)).map((x) => el("div", { class: "odds-row" }, [el("span", { text: x.name }), el("span", { class: "muted", text: x.detail }), cell(x.value)]))]);
+      ...factorRows([...o.factors].sort((a, b) => Math.abs(b.value) - Math.abs(a.value)).slice(0, most))]);
+  }
+  // Odds of a fight second by second: kills as dots, the turning point as a band. Moving over it reads the value.
+  function oddsChart(f) {
+    const m = f.model, W0 = Math.max(260, Math.min(560, innerWidth - 72)), H0 = 150, L = 36, R = 8, T0 = 8, B = 22, n = m.curve.length, end = m.start + n - 1;
+    const x = (t) => L + (W0 - L - R) * (t - m.start) / Math.max(end - m.start, 1), y = (p) => T0 + (H0 - T0 - B) * (1 - p);
+    const s = svg("svg", { viewBox: `0 0 ${W0} ${H0}`, class: "odds-chart", role: "img", "aria-label": "Odds of winning the fight, second by second" });
+    if (m.turn && turnText(f)) s.append(svg("rect", { x: x(m.turn.from), y: T0, width: x(m.turn.to) - x(m.turn.from), height: H0 - T0 - B, fill: "var(--accent)", opacity: 0.14 }));
+    const label = (tx, ty, text, anchor) => { const n2 = svg("text", { x: tx, y: ty, "text-anchor": anchor }); n2.textContent = text; s.append(n2); };
+    for (const p of [0, 0.5, 1]) { s.append(svg("line", { x1: L, x2: W0 - R, y1: y(p), y2: y(p), stroke: "var(--grid)" })); label(L - 6, y(p) + 4, pct(p, 0), "end"); }
+    s.append(svg("line", { x1: x(m.t), x2: x(m.t), y1: T0, y2: H0 - B, stroke: "var(--axis)", "stroke-dasharray": "3 3" }));
+    s.append(svg("polyline", { points: m.curve.map((p, i) => `${x(m.start + i).toFixed(1)},${y(flip(p)).toFixed(1)}`).join(" "), fill: "none", stroke: "var(--ink)", "stroke-width": 2, "stroke-linejoin": "round" }));
+    for (const i of f.kills) {
+      const k = M.kills[i], at = Math.min(k.t, end), v = flip(m.curve[at - m.start]);
+      s.append(svg("circle", { cx: x(at), cy: y(v), r: 5, fill: P[k.victim].team === team() ? "var(--enemy)" : "var(--ally)", stroke: "var(--card)", "stroke-width": 2 }));
+    }
+    label(L, H0 - 6, mmss(m.start), "start"); label(W0 - R, H0 - 6, mmss(end), "end");
+    if (x(m.t) - L > 90 && W0 - R - x(m.t) > 90) label(x(m.t), H0 - 6, `first death ${mmss(m.t)}`, "middle");
+    const read = el("div", { class: "muted odds-read" }), cursor = svg("line", { y1: T0, y2: H0 - B, stroke: "var(--ink-3)", visibility: "hidden" });
+    const rest = "Red dot: we lose a player. Blue dot: they do." + (m.turn && turnText(f) ? " Amber: where the odds moved most before the first death." : "");
+    read.textContent = rest; s.append(cursor);
+    s.addEventListener("pointermove", (e) => {
+      const r = s.getBoundingClientRect(), i = Math.max(0, Math.min(n - 1, Math.round(((e.clientX - r.left) * W0 / r.width - L) / (W0 - L - R) * (n - 1))));
+      cursor.setAttribute("x1", x(m.start + i)); cursor.setAttribute("x2", x(m.start + i)); cursor.setAttribute("visibility", "visible");
+      read.textContent = `${mmss(m.start + i)}: ${pct(flip(m.curve[i]), 0)} to win the fight`;
+    });
+    s.addEventListener("pointerleave", () => { cursor.setAttribute("visibility", "hidden"); read.textContent = rest; });
+    return el("div", {}, [s, read]);
+  }
+  // Mid-Boss and structures: what their models said just before.
+  const bossModel = (b) => ((M.bosses || []).find((x) => x.t === b.t) || {}).model;
+  function bossOdds(b) {
+    const m = bossModel(b), me = team(), them = 1 - me;
+    return m && { p: flip(m.p), text: `30 s before it died, ${pct(flip(m.p), 0)} to take it: ${m.close[me]} against ${m.close[them]} at the pit, ${m.near[me]} against ${m.near[them]} nearby, ${m.alive[me]} against ${m.alive[them]} alive.`, factors: forMe(m.shares) };
+  }
+  function structureOdds(s) {
+    const m = s.model;
+    if (!m) return "";
+    return `${s.t - m.t} s before it fell, ${plural(m.attackers, "attacker", "attackers")} and ${m.defenders ? plural(m.defenders, "defender", "defenders") : "no defender"} were in range: ${pct(m.p, 0)} risk of falling within 30 s. With one more defender, similar situations carry ${pct(m.helped, 0)}.`;
   }
   function reviewPoints() {
     const me = team(), out = [];
     const lost = M.fights.filter((f) => f.kills.length >= 2 && f.d0 != null && forTeam(f.d0) < 0);
-    for (const f of lost) out.push(lostFightPoint(f));
+    for (const f of lost) out.push(fightPoint(f, false));
     const after = (t) => lost.some((f) => t >= f.start && t <= f.end + 60);
     for (const b of bossMoments()) {
       if (b.killed === me || b.d0 == null) continue;
       const seen = X_ && X_.neutral.bosses.find((x) => x.t === b.t);
       const trade = M.structures.filter((s) => s.owner !== me && Math.abs(s.t - b.t) <= 60).length;
       out.push({ type: "midboss", ref: b, t: b.t, cost: forTeam(b.d0), title: "Mid-Boss lost", button: "See the details",
-        facts: (seen ? `${seen.present[me].length} of ours and ${seen.present[1 - me].length} of theirs nearby. ` : "") + (trade ? `${plural(trade, "structure", "structures")} taken in exchange.` : "No structure taken in exchange within a minute.") });
+        facts: (bossOdds(b) ? `${bossOdds(b).text} ` : seen ? `${seen.present[me].length} of ours and ${seen.present[1 - me].length} of theirs nearby. ` : "") + (trade ? `${plural(trade, "structure", "structures")} taken in exchange.` : "No structure taken in exchange within a minute.") });
     }
     for (const s of M.structures) {
       if (s.owner !== me || s.category === "core" || s.d0 == null || after(s.t)) continue;
       const dead = M.kills.filter((k) => P[k.victim] && P[k.victim].team === me && k.t <= s.t && k.t > s.t - 30).map((k) => hero(k.victim));
       out.push({ type: "structure", ref: s, t: s.t, cost: forTeam(s.d0), title: structureText(s), button: "See the details",
-        facts: dead.length ? `${list([...new Set(dead)])} died in the 30 seconds before.` : "Nobody on our side had died in the 30 seconds before." });
+        facts: `${structureOdds(s)} ${dead.length ? `${list([...new Set(dead)])} died in the 30 seconds before.` : "Nobody on our side had died in the 30 seconds before."}`.trim() });
     }
     const alone = M.kills.filter((k) => P[k.victim] && P[k.victim].team === me && k.d0 != null && forTeam(k.d0) < 0 && !(k.fight && FIGHT_BY_ID[k.fight] && FIGHT_BY_ID[k.fight].kills.length >= 2)
       && deathTags(k).includes("isolated"));
@@ -909,19 +985,33 @@ const DATA = /*__REVIEW_DATA__*/null;
     }
     return out.filter((x) => x.cost <= -0.005).sort((a, b) => a.cost - b.cost).slice(0, 3);
   }
-  function renderReview() {
-    const box = $("review-points"), points = reviewPoints();
-    box.textContent = "";
-    $("review-note").textContent = `What cost ${ours()} the most win probability`;
-    for (const x of points) {
-      const times = x.times || [[x.t, null]];
-      const open = (k) => (k ? focusOn("kill", k, k.t) : focusOn(x.type, x.ref, x.t));
-      const tcs = times.map(([t, k]) => { const tc = timecode(t); tc.addEventListener("click", () => open(k)); return tc; });
-      const b = x.button ? el("button", { type: "button", text: x.button }) : null;
-      if (b) b.addEventListener("click", () => open(null));
-      box.append(el("article", { class: "rv" }, [el("div", { class: "cost" }, [...tcs, valueText(x.cost)]), el("h3", { text: x.title }), el("p", { text: x.facts }), x.odds ? oddsBlock(x.odds) : null, b]));
+  // Gains the models did not expect: win probability gained, weighted by the odds of failing at the lowest point.
+  function goodPoints() {
+    const me = team(), out = [];
+    for (const f of M.fights) if (f.model && f.kills.length >= 2 && f.d0 != null && f.deaths[1 - me] > f.deaths[me]) out.push(fightPoint(f, true));
+    for (const b of bossMoments()) {
+      const o = bossOdds(b);
+      if (b.killed === me && b.d0 != null && o) out.push({ type: "midboss", ref: b, t: b.t, cost: forTeam(b.d0), title: "Mid-Boss taken", button: "See the details", facts: o.text, surprise: 1 - o.p });
     }
-    if (!points.length) box.append(el("div", { class: "empty", text: "Nothing cost this team much" }));
+    return out.filter((x) => x.surprise != null && x.cost * x.surprise >= 0.005).sort((a, b) => b.cost * b.surprise - a.cost * a.surprise).slice(0, 3);
+  }
+  function renderReview() {
+    $("review-note").textContent = `What cost ${ours()} the most win probability`;
+    $("good-note").textContent = "What gained the most, given how low the odds had been";
+    const fill = (box, points, nothing) => {
+      box.textContent = "";
+      for (const x of points) {
+        const times = x.times || [[x.t, null]];
+        const open = (k) => (k ? focusOn("kill", k, k.t) : focusOn(x.type, x.ref, x.t));
+        const tcs = times.map(([t, k]) => { const tc = timecode(t); tc.addEventListener("click", () => open(k)); return tc; });
+        const b = x.button ? el("button", { type: "button", text: x.button }) : null;
+        if (b) b.addEventListener("click", () => open(null));
+        box.append(el("article", { class: "rv" }, [el("div", { class: "cost" }, [...tcs, valueText(x.cost)]), el("h3", { text: x.title }), el("p", { text: x.facts }), x.turn ? el("p", { text: x.turn }) : null, x.odds ? oddsBlock(x.odds, 4) : null, b]));
+      }
+      if (!points.length) box.append(el("div", { class: "empty", text: nothing }));
+    };
+    fill($("review-points"), reviewPoints(), "Nothing cost this team much");
+    fill($("good-points"), goodPoints(), "No fight or Mid-Boss won in a difficult situation");
     // Fights won against what the fight model expected.
     const rated = M.fights.filter((f) => f.kills.length >= 2 && f.model), me = team();
     const won = rated.filter((f) => f.deaths[1 - me] > f.deaths[me]).length, even = rated.filter((f) => f.deaths[0] === f.deaths[1]).length;
@@ -1702,7 +1792,11 @@ const DATA = /*__REVIEW_DATA__*/null;
         left.append(el("div", { class: "line-item muted", text: `${d >= 0 ? "Ahead" : "Behind"} by ${compact(Math.abs(d))} souls at the start. Amber ring: ultimate ready at the start; dashed: back from cooldown during the fight` }));
       }
     }
-    if (f.model) left.append(el("h4", { text: "Odds of winning the fight" }), oddsBlock(fightOdds(f)));
+    if (f.model) {
+      left.append(el("h4", { text: "Odds of winning the fight" }), oddsChart(f));
+      if (turnText(f)) left.append(el("div", { class: "line-item", text: turnText(f) }));
+      left.append(oddsBlock(fightOdds(f)));
+    }
     left.append(el("h4", { text: "How it went" }));
     if (f.engage && P[f.engage.slot]) {
       const src = sourceInfo(f.engage.ability);
@@ -1750,6 +1844,7 @@ const DATA = /*__REVIEW_DATA__*/null;
     } else {
       right.append(el("div", { class: "sub", text: "Fight details need the match replay" }));
     }
+    if (shootingText(f)) right.append(el("h4", { text: "Accuracy during the fight" }), el("div", { class: "line-item", text: shootingText(f) }));
     return el("div", { class: "report" }, [left, right]);
   }
   function zoomOn(f) {
@@ -1889,10 +1984,13 @@ const DATA = /*__REVIEW_DATA__*/null;
       for (const i of ref.kills) out.push(killFeedLine(M.kills[i]));
     } else if (type === "structure") {
       const shares = DATA.credits.filter((c) => c[2] === ref.event_id && c[3] === "structure détruite" && Math.abs(c[4]) > 0).sort((a, b) => Math.abs(b[4]) - Math.abs(a[4]));
+      if (ref.model) out.push(el("div", { text: structureOdds(ref) }));
       if (shares.length) out.push(el("div", { class: "muted", text: "Shared by objective damage" }));
       for (const c of shares) out.push(el("div", { class: "feedline" }, [heroIcon(c[0], { size: 22 }), el("span", { text: hero(c[0]) }), valueText(c[4])]));
     } else if (type === "midboss" || type === "rift") {
       const seen = X_ && X_.neutral[type === "rift" ? "rifts" : "bosses"].find((x) => x.t === ref.t);
+      const o = type === "midboss" ? bossOdds(ref) : null;
+      if (o) out.push(el("div", { text: o.text }), el("div", { class: "odds" }, factorRows(o.factors)));
       const near = (k) => (seen && seen.present[k].length ? el("span", { class: "icons" }, seen.present[k].map((s) => heroIcon(s))) : "Nobody");
       out.push(popFacts([type === "rift" && ["Lane", LANES[ref.lane]], ref.crystals && ["Crystals", `${ref.crystals[0]} for us, ${ref.crystals[1]} for them`],
         seen && ["Ours nearby", near(me)], seen && ["Theirs nearby", near(them)]]));

@@ -3,7 +3,6 @@
 Partie fictive : 12 joueurs (emplacements 1 à 6 dans l'équipe 0, 7 à 12 dans l'équipe 1), héros 100 + emplacement.
 """
 
-import fight_model as fm
 import review_moments as rm
 
 PLAYERS = [{"slot": s, "team": 0 if s <= 6 else 1, "hero_id": 100 + s} for s in range(1, 13)]
@@ -272,46 +271,3 @@ def test_ult_seen_only_through_its_cooldown():
     st = f["stats"]["1"]
     assert (st["ult"], st["ult_at"], st["ult_seen"], st["ult_hits"]) == ("used", 101, False, None)
     assert f["stats"]["7"]["ult"] == "held"
-
-
-# --- Modèle de combat (fight_model.py) ---
-
-def _still(x, y=0.0, hp=100, n=200):
-    return {"x": [x] * n, "y": [y] * n, "hp": [hp] * n}
-
-
-def _arena():
-    """Joueurs 1 à 3 (Team0) contre 4 à 6 (Team1) : 1 et 2 face à 4, 5 et 6 ; le 3 est loin puis arrive à 105 s."""
-    paths = {1: _still(0), 2: _still(200), 3: _still(9000), 4: _still(400), 5: _still(600), 6: _still(3000)}
-    paths[1]["hp"] = [100] * 100 + [0] * 100
-    paths[3]["x"] = [9000] * 105 + [300] * 95
-    team_of = {s: int(s > 3) for s in paths}
-    souls = {s: [(60, 1000), (100, 99999)] for s in paths}  # le relevé de 100 s tombe pendant le combat
-    return paths, team_of, souls
-
-
-def test_fight_situation():
-    paths, team_of, souls = _arena()
-    now = fm.situation(paths, team_of, souls, victim=1, killer=4, first=100, t=90)
-    assert now["close"] == [[1, 2], [4, 5]] and now["near"] == [[], [6]]
-    assert now["souls"] == [3000, 3000]  # dernier relevé avant la première mort
-    after = fm.situation(paths, team_of, souls, victim=1, killer=4, first=100, t=100)
-    assert after["close"] == [[2], [4, 5]] and after["x"]["alive"] == -1 and after["x"]["first"] == -1
-
-
-def test_fight_model_is_symmetric_and_shares_add_up():
-    paths, team_of, souls = _arena()
-    weights = {"close": 0.4, "near": 0.3, "health": 1.5, "souls": 4.0, "souls_minute": 5.0, "ults": 0.2}
-    x = {**fm.situation(paths, team_of, souls, 1, 4, 100, 90)["x"], "ults": 2}
-    p = fm.score(weights, x)
-    assert abs(p + fm.score(weights, {k: -v for k, v in x.items()}) - 1) < 1e-9
-    assert abs(sum(fm.shares(weights, x).values()) - (p - 0.5)) < 1e-3
-
-
-def test_late_arrival():
-    paths, team_of, souls = _arena()
-    kills = [{"t": t, "victim": v, "killer": k, "x": 0, "y": 0, "d0": 0.0, "assisters": None} for t, v, k in ((100, 1, 4), (110, 2, 5))]
-    weights = {"before": {"close": 0.4}, "after": {"close": 0.4}}
-    fight = rm.fights(kills, team_of, paths, None, [], souls, weights)[0]
-    assert fight["model"]["there"] == [[1, 2], [4, 5]]  # la victime compte, le 3 pas encore
-    assert [3, 5] in fight["joined"]

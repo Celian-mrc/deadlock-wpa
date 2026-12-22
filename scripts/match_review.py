@@ -57,6 +57,7 @@ from kill_contribution import CONTRIBUTION_SCORE, anchors, indexer, reconstruct_
 from lake import PROJECT_ROOT, REFERENCE_DIR, data_dir, utf8_output
 from match_metadata import USER_AGENT
 import fight_model
+import objective_model
 import review_macro
 import review_moments
 from review_assets import item_catalog, page_assets
@@ -451,6 +452,22 @@ def demo_problem(demo: dict, mi: dict) -> str | None:
     return None
 
 
+def objective_moments(moments: dict, mi: dict, world: dict, map_info: dict | None, bosses: list[tuple], private: bool) -> None:
+    """Ajoute à chaque structure tombée et à chaque Mid-Boss tué ce que disait le modèle juste avant (objective_model)."""
+    model = objective_model.load_weights()
+    places = {}
+    for st in (map_info or {}).get("structures") or []:
+        radius = map_info["radius"]
+        places[st["owner"], st["category"], review_moments.LANE_OF_OBJECTIVE.get(str(st["lane"]))] = (
+            (st["rel"][0] - 0.5) * 2 * radius, (0.5 - st["rel"][1]) * 2 * radius)
+    for s in moments["structures"]:
+        at = places.get((s["owner"], s["category"], s["lane"]))
+        s["model"] = objective_model.describe_structure(model, world, mi["players"], *at, s["owner"], s["category"], s["t"],
+                                                        private) if model and at else None
+    moments["bosses"] = [{"t": t, "team": k, "model": objective_model.describe_boss(model, world, mi["players"], t) if model else None}
+                         for t, k in bosses]
+
+
 def page_data(con, mi: dict, anonymous: bool, demo: dict | None = None) -> dict:
     if demo and (why := demo_problem(demo, mi)):
         print(f"Démo ignorée : {why}.")
@@ -549,8 +566,8 @@ def page_data(con, mi: dict, anonymous: bool, demo: dict | None = None) -> dict:
         world, demo, (map_info or {}).get("lanes") or [], shot_stats(mi),
         weapon_ids={i for i, x in catalog.items() if x.get("type") == "weapon"}, offensive=offensive,
         bosses=[(t, k) for t, _, k, _ in bosses if k is not None], risk=death_risk() if demo else None,
-        souls={q["player_slot"]: [(r["time_stamp_s"], r.get("net_worth") or 0) for r in q.get("stats") or []] for q in mi["players"]},
-        weights=fight_model.load_weights())
+        rows=mi["players"], weights=fight_model.load_weights())
+    objective_moments(moments, mi, world, map_info, [(t, k) for t, _, k, _ in bosses if k is not None], private=not badge)
     for k in moments["kills"]:  # positions de la page : grille de la minicarte
         if k["x"] is not None:
             px, py = to_map(k["x"], k["y"], radius)
